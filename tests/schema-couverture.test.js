@@ -91,7 +91,14 @@ const MANQUES_CONNUS = [
     { table: "candidatures_partenariat", ne: "scripts/init-partenariat.js", pourquoi: "script manuel" },
     { table: "commissions_parrainage", ne: "scripts/init-parrainage.js", pourquoi: "script manuel" },
     { table: "configuration", ne: "scripts/init-configuration.js", pourquoi: "script manuel" },
-    { table: "connecteurs", ne: "scripts/init-all.js", pourquoi: "script manuel" },
+    // ✅ `connecteurs` A QUITTÉ CETTE LISTE LE 2026-11-28. Elle est créée au
+    // démarrage, et verrouillée par A_VERROUILLER. C'était la plus grave des
+    // dix-huit : sur une base neuve, la table de TOUS les jetons n'existait
+    // pas, donc aucun connecteur ne se branchait — et quand elle existait,
+    // son RLS tenait d'un geste manuel qui n'était écrit nulle part.
+    //
+    // Si quelqu'un la retire du démarrage, la garde ci-dessous la déclarera
+    // manquante et non déclarée, et la suite criera. C'est voulu.
     { table: "conversations", ne: "scripts/init-communication.js", pourquoi: "script manuel" },
     { table: "diffusion", ne: "scripts/init-diffusion.js", pourquoi: "script manuel" },
     { table: "emplois", ne: "scripts/init-all.js", pourquoi: "script manuel" },

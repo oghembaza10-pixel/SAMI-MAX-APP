@@ -1518,6 +1518,56 @@ const BLOCS = [
     },
     {
         // ══════════════════════════════════════════════════════════════════
+        // LES CONNECTEURS — LA TABLE QUI PORTE TOUS LES JETONS
+        // ══════════════════════════════════════════════════════════════════
+        //
+        // ⚠️ ELLE N'ÉTAIT CRÉÉE NULLE PART AU DÉMARRAGE, et c'est la plus
+        // sensible de toute la base.
+        //
+        // Elle ne naissait que dans `scripts/init-all.js` — un script qu'on
+        // lance à la main, une fois, et qu'on oublie. Sur un déploiement neuf,
+        // Google, Telegram, WhatsApp, Meta, les transporteurs : rien ne se
+        // branche, parce que la table où se rangent leurs jetons n'existe pas.
+        // Le secrétaire du matin ne trouve aucun espace à servir, et il le dit
+        // sans que personne comprenne pourquoi.
+        //
+        // ── LA STRUCTURE EST RELEVÉE SUR LA PRODUCTION, PAS SUR LE SCRIPT ──
+        //
+        // Et ça compte, parce que les deux AVAIENT DIVERGÉ. Mesuré le
+        // 2026-11-28 : `scripts/init-all.js` déclare neuf colonnes, la
+        // production en a SEPT. Le script ajoute `plateforme` et `mode`, qui
+        // n'existent pas en base. Aucun code ne les lit comme colonnes — le
+        // `mode` qu'on voit partout (« reel », « depannage ») vit DANS le JSON
+        // de `config`, pas dans une colonne.
+        //
+        // Copier le script aurait donc donné à une base neuve deux colonnes
+        // que la production n'a pas. `CREATE TABLE IF NOT EXISTS` ne modifiant
+        // jamais une table existante, l'écart serait resté invisible là où on
+        // regarde, et présent là où on ne regarde pas.
+        //
+        // ── L'INDEX QUE LA PRODUCTION N'A PAS ─────────────────────────────
+        //
+        // La production ne porte que sa clé primaire. Or la lecture qui revient
+        // partout est `WHERE workspace_id = $1 AND type = $2`
+        // (connectorService.getOne, appelé à chaque message). Avec dix-huit
+        // lignes, aucune importance ; l'index est posé pour la suite, et il est
+        // additif — sur la production il se crée sans toucher aux données.
+        nom: "connecteurs",
+        sql: [
+            `CREATE TABLE IF NOT EXISTS connecteurs (
+                id           SERIAL PRIMARY KEY,
+                workspace_id TEXT,
+                user_id      TEXT,
+                type         TEXT NOT NULL,
+                config       TEXT,
+                actif        BOOLEAN DEFAULT true,
+                created_at   TIMESTAMP DEFAULT now())`,
+            `CREATE INDEX IF NOT EXISTS idx_connecteurs_ws_type ON connecteurs (workspace_id, type)`,
+            `CREATE INDEX IF NOT EXISTS idx_connecteurs_type_actif ON connecteurs (type) WHERE actif = true`,
+        ],
+    },
+    {
+        // ══════════════════════════════════════════════════════════════════
         // LES SIX QUI N'EXISTAIENT QUE PAR L'HISTOIRE
         // ══════════════════════════════════════════════════════════════════
         //
@@ -1701,6 +1751,22 @@ async function typeDe(table, colonne) {
 // d'affaires de chacun. On active le refus par défaut à chaque démarrage : une
 // table créée ici ne doit jamais rester ouverte, même une minute.
 const A_VERROUILLER = [
+    // ⚠️ `connecteurs` D'ABORD, PARCE QU'ELLE MANQUAIT ET QU'ELLE EST LA PIRE.
+    //
+    // Elle porte TOUS les jetons : le rafraîchissement Google — qui ouvre une
+    // boîte mail entière, sans expiration — les jetons de page Meta, de bot
+    // Telegram, les clés de transporteurs.
+    //
+    // Mesuré le 2026-11-28 : en production, RLS y est bien actif avec zéro
+    // policy, donc le refus par défaut s'applique. Mais cette protection avait
+    // été posée À LA MAIN, une fois, et n'était écrite nulle part — la table ne
+    // figurait dans AUCUNE liste de ce fichier. Les droits `SELECT` d'`anon` et
+    // d'`authenticated`, eux, existent toujours.
+    //
+    // Donc sur une base recréée, la table de tous les jetons naissait SANS RLS
+    // et restait lisible avec la clé publiable. C'est exactement la panne que
+    // cette liste existe pour empêcher, sur la table qui coûtait le plus cher.
+    "connecteurs",
     "apps", "app_installations",
     "api_cles", "webhooks_sortants", "api_journal",
     "academie_acceptations", "academie_transactions",

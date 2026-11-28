@@ -130,6 +130,64 @@ const verifier = (ok, message) => { verifs++; if (!ok) echecs.push(message); };
             "en ne protégeant rien");
     }
 
+    // ── LA TABLE DE TOUS LES JETONS, NOMMÉE EXPLICITEMENT ────────────────
+    //
+    // ⚠️ ELLE NAISSAIT NULLE PART AU DÉMARRAGE jusqu'au 2026-11-28. Elle ne
+    // venait que de `scripts/init-all.js`, lancé à la main une fois. Sur un
+    // déploiement neuf : aucun connecteur ne se branche — ni Google, ni
+    // Telegram, ni WhatsApp — parce que la table où se rangent leurs jetons
+    // n'existe pas. Le secrétaire du matin ne trouve aucun espace à servir.
+    //
+    // La boucle ci-dessus la couvre déjà, puisqu'elle est dans A_VERROUILLER.
+    // On la nomme quand même : « une table parmi quarante » ne se lit pas, et
+    // c'est celle dont la disparition coûte le plus cher.
+    const connecteurs = await db.query(
+        `SELECT column_name FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'connecteurs'
+          ORDER BY column_name`);
+    const colonnes = connecteurs.map((c) => c.column_name);
+
+    verifier(colonnes.length > 0,
+        "« connecteurs » n'existe PAS après un démarrage à froid : sur un déploiement neuf, " +
+        "aucun connecteur ne peut se brancher, et rien ne dit pourquoi");
+
+    // La structure est celle de la PRODUCTION, pas celle du script — les deux
+    // avaient divergé. `scripts/init-all.js` déclare neuf colonnes là où la
+    // production en a sept : il ajoute `plateforme` et `mode`, que personne ne
+    // lit comme colonnes (le « mode » du code vit DANS le JSON de `config`).
+    const ATTENDUES = ["actif", "config", "created_at", "id", "type", "user_id", "workspace_id"];
+    verifier(JSON.stringify(colonnes) === JSON.stringify(ATTENDUES),
+        `« connecteurs » n'a pas les colonnes de la production : ${JSON.stringify(colonnes)} ` +
+        `au lieu de ${JSON.stringify(ATTENDUES)}. CREATE TABLE IF NOT EXISTS ne modifiant jamais ` +
+        "une table existante, l'écart ne se verrait JAMAIS en production — seulement ici");
+
+    // ── LES INDEX DE SES DEUX LECTURES RÉELLES ────────────────────────────
+    //
+    // La production ne porte que sa clé primaire. Or la lecture qui revient
+    // partout est `WHERE workspace_id = $1 AND type = $2`
+    // (connectorService.getOne, appelé à chaque message), et le balayage par
+    // type actif sert aux moteurs. Avec dix-huit lignes ça ne change rien ;
+    // la garde est là pour que l'index ne disparaisse pas en silence le jour
+    // où il comptera.
+    const indexConnecteurs = (await db.query(
+        `SELECT indexname FROM pg_indexes
+          WHERE schemaname = 'public' AND tablename = 'connecteurs'`)).map((r) => r.indexname);
+    for (const attendu of ["idx_connecteurs_ws_type", "idx_connecteurs_type_actif"]) {
+        verifier(indexConnecteurs.includes(attendu),
+            `l'index « ${attendu} » manque sur connecteurs (${JSON.stringify(indexConnecteurs)}) : ` +
+            "la lecture par espace et par type est faite à chaque message, et elle balaierait " +
+            "toute la table");
+    }
+
+    // Et son refus par défaut est posé par le CODE, plus par un geste manuel.
+    const rlsConnecteurs = await db.query(
+        `SELECT relrowsecurity FROM pg_class
+          WHERE relnamespace = 'public'::regnamespace AND relname = 'connecteurs'`);
+    verifier(rlsConnecteurs[0]?.relrowsecurity === true,
+        "« connecteurs » n'a pas RLS après un démarrage à froid : la table de TOUS les jetons " +
+        "serait lisible avec la clé publiable. En production la protection existait, mais posée " +
+        "à la main une fois et écrite nulle part — donc absente de toute base recréée");
+
     // La colonne qui a motivé cette suite. Elle est nommée explicitement :
     // un jour quelqu'un redéplacera cet ALTER, et le message doit dire quoi.
     const colonne = await db.query(
