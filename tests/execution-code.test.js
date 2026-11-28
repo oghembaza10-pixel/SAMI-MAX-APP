@@ -126,6 +126,19 @@ const demonDeConteneurs = (() => {
     } catch { return false; }
 })();
 
+// Le même point d'appui pour l'autre bac. `unshare --version` dit que le
+// BINAIRE existe ; cette commande-ci dit que le NOYAU laisse créer les
+// espaces de noms. Les deux sont différents, et la différence a coûté cher :
+// voir la section 6.
+const espacesDeNomsUtilisables = (() => {
+    try {
+        const { spawnSync } = require("child_process");
+        return spawnSync("unshare",
+            ["--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "--net", "true"],
+            { timeout: 10000, stdio: "ignore" }).status === 0;
+    } catch { return false; }
+})();
+
 // ══════════════════════════════════════════════════════════════════════════
 // 1. PAR DÉFAUT, ON N'EXÉCUTE PAS
 // ══════════════════════════════════════════════════════════════════════════
@@ -191,6 +204,29 @@ const demonDeConteneurs = (() => {
     verifier(BACS.BACS.conteneur.garanties.fichiers === "etanche",
         "le conteneur ne déclare pas un système de fichiers étanche : c'est pourtant la seule " +
         "raison de le préférer");
+    // ── LE CONTENEUR NE PROMET QUE CE QU'IL A MESURÉ ──────────────────────
+    //
+    // ⚠️ IL ANNONÇAIT SIX GARANTIES ET N'AVAIT JAMAIS ÉTÉ EXÉCUTÉ, NULLE
+    // PART. La doctrine de config/bacs.js est pourtant écrite en tête :
+    // « chaque mot a été VÉRIFIÉ par une commande sur cette machine ».
+    //
+    // Un exemple suffit : l'arrêt par minuterie tue le groupe du processus
+    // lancé, donc le client `docker` — le conteneur continue. Un programme qui
+    // dort 120 s survivait à « horloge : borne ».
+    //
+    // Seule l'étanchéité garde un mot fort, parce qu'elle est la seule à
+    // porter une épreuve. Tout le reste doit dire « on ne sait pas ».
+    for (const axe of ["reseau", "cpu", "horloge", "memoire", "processus"]) {
+        verifier(BACS.BACS.conteneur.garanties[axe] === "non_garanti",
+            `le conteneur déclare « ${BACS.BACS.conteneur.garanties[axe]} » sur l'axe ` +
+            `« ${axe} » alors qu'aucune commande ne l'a jamais vérifié : une garantie supposée ` +
+            "est une garantie absente, et c'est comme ça qu'on finit par appeler « sécurisé » " +
+            "un bac qu'on n'a jamais lancé");
+    }
+    verifier(BACS.BACS.conteneur.epreuves?.fichiers,
+        "le conteneur ne porte plus d'épreuve pour l'étanchéité : il redeviendrait disponible " +
+        "sur la seule foi de sa déclaration");
+
     verifier(BACS.BACS.processus.garanties.fichiers === "non_etanche",
         `le bac « processus » annonce « ${BACS.BACS.processus.garanties.fichiers} » pour les ` +
         "fichiers : mesuré, il a écrit /tmp/EVASION sur l'hôte et lu /etc/passwd. Toute autre " +
@@ -354,17 +390,23 @@ const demonDeConteneurs = (() => {
         "un axe dont l'épreuve a réussi est quand même dégradé : une garantie réellement " +
         "prouvée serait perdue");
 
-    // ── UN AXE SANS ÉPREUVE N'EST JAMAIS ACCORDÉ ──────────────────────────
+    // ── UN AXE SANS ÉPREUVE GARDE SA DÉCLARATION ──────────────────────────
     //
-    // Le témoin qui réussit ne déclare qu'une épreuve, pour les fichiers. Ses
-    // cinq autres axes n'ont rien prouvé. C'est précisément le cas du bac
-    // `conteneur` réel, qui annonçait six garanties sans qu'aucune commande
-    // n'ait jamais tourné — l'arrêt par minuterie, par exemple, tue le client
-    // docker et pas le conteneur, donc « horloge : borne » était faux.
-    for (const axe of ["reseau", "cpu", "horloge", "memoire", "processus"]) {
-        verifier(BACS.garantiesMesurees("__temoin_ok__")[axe] === "non_garanti",
-            `l'axe « ${axe} » est accordé sans aucune épreuve : un bac obtiendrait cinq ` +
-            "garanties sur six en n'en prouvant qu'une seule");
+    // La règle est celle-ci, et elle est volontairement simple : un axe qui
+    // porte une épreuve ne vaut que ce que l'épreuve prouve ; un axe qui n'en
+    // porte pas garde sa déclaration. À charge pour la déclaration de dire
+    // « non_garanti » quand rien n'a été mesuré — c'est exactement ce qu'on
+    // exige du conteneur réel, juste en dessous.
+    //
+    // Sans cette ligne, on pourrait rendre « non_garanti » pour tout axe sans
+    // épreuve, et le bac `processus` — dont les six axes ont été mesurés à la
+    // main, commande par commande — deviendrait inutilisable même avec le
+    // drapeau posé. Le développement local s'arrêterait.
+    for (const axe of ["cpu", "horloge", "memoire"]) {
+        verifier(BACS.garantiesMesurees("__temoin_ok__")[axe] === "borne",
+            `l'axe « ${axe} », sans épreuve, ne garde pas sa déclaration ` +
+            `(${BACS.garantiesMesurees("__temoin_ok__")[axe]}) : un bac mesuré à la main ` +
+            "deviendrait inutilisable, et le drapeau de développement ne servirait plus à rien");
     }
 
     // Et un bac dont une épreuve échoue n'est pas utilisable, même si sa
@@ -392,10 +434,20 @@ const demonDeConteneurs = (() => {
 // fichiers non étanche, ça faisait la pire des situations — lire un fichier
 // de la machine, puis l'envoyer dehors. Un vol complet, sans rien casser.
 {
-    const src = fs.readFileSync(path.join(RACINE, "services", "bacDExecution.js"), "utf8");
-    verifier(/"--net"/.test(src),
-        "la commande d'isolement ne ferme pas le réseau : le code exécuté pourrait envoyer " +
-        "dehors tout ce qu'il lit sur la machine");
+    // ⚠️ ON INTERROGE LA COMMANDE, PLUS LE TEXTE DU FICHIER.
+    //
+    // Cette vérification lisait la SOURCE de services/bacDExecution.js à la
+    // recherche de « --net ». C'était fragile par construction, et ça s'est
+    // vu : le jour où la commande a déménagé dans config/bacs.js — pour être
+    // mesurée par une épreuve — le test a crié alors que le réseau était
+    // toujours fermé. AGENTS.md le dit : « tester le comportement, pas le
+    // texte du code ». On demande donc au bac la commande qu'il lancerait.
+    const commandeProcessus = BACS.BACS.processus.invocation({ ligne: "exit 0" });
+    verifier(commandeProcessus.args.includes("--net"),
+        `la commande d'isolement ne ferme pas le réseau (${JSON.stringify(commandeProcessus.args)}) : ` +
+        "le code exécuté pourrait envoyer dehors tout ce qu'il lit sur la machine");
+    verifier(commandeProcessus.args.includes("--user") && commandeProcessus.args.includes("--pid"),
+        "la commande d'isolement ne cloisonne plus les processus");
     verifier(BACS.BACS.processus.garanties.reseau === "ferme",
         `le bac annonce « ${BACS.BACS.processus.garanties.reseau} » pour le réseau`);
 }
@@ -428,12 +480,30 @@ const demonDeConteneurs = (() => {
     process.env[DRAPEAU] = VALEUR;
     BACS.oublierLesSondes();
     const ouvert = BACS.disponible("processus");
-    verifier(ouvert.ok === true && ouvert.degrade === true,
-        `la phrase entière n'ouvre plus le bac dégradé (${JSON.stringify(ouvert.raison)}) : le ` +
-        "drapeau ne sert plus à rien, et le développement local devient impossible");
-    verifier(/fichiers/i.test(ouvert.raison),
-        `l'ouverture dégradée ne redit pas ce qui manque (${JSON.stringify(ouvert.raison)}) : on ` +
-        "oublierait dans quel état on travaille");
+
+    // ── LE TÉMOIN NE VAUT QUE LÀ OÙ LE BAC PEUT TOURNER ───────────────────
+    //
+    // Le drapeau ne lève que les FICHIERS (`drapeauCouvre`). Sur une machine
+    // dont le noyau refuse les espaces de noms, l'isolement des processus et
+    // du réseau n'est pas prouvable — et le drapeau n'a pas à les lever. Le
+    // bac reste donc refusé là-bas, et c'est correct.
+    //
+    // Exiger l'ouverture sans condition aurait figé l'état de CETTE machine,
+    // exactement la faute qu'on corrige dans ce fichier.
+    if (espacesDeNomsUtilisables) {
+        verifier(ouvert.ok === true && ouvert.degrade === true,
+            `la phrase entière n'ouvre plus le bac dégradé (${JSON.stringify(ouvert.raison)}) : le ` +
+            "drapeau ne sert plus à rien, et le développement local devient impossible");
+        verifier(/fichiers/i.test(ouvert.raison),
+            `l'ouverture dégradée ne redit pas ce qui manque (${JSON.stringify(ouvert.raison)}) : on ` +
+            "oublierait dans quel état on travaille");
+    } else {
+        verifier(ouvert.ok === false,
+            "le drapeau ouvre le bac alors que cette machine ne sait pas créer d'espaces de noms : " +
+            "il ne nomme que les FICHIERS, il n'a jamais autorisé le code à sortir sur le réseau");
+        verifier(/ne lève que|ne couvre PAS/i.test(String(ouvert.raison)),
+            `le refus ne dit pas que le drapeau ne couvre pas tout : ${JSON.stringify(ouvert.raison)}`);
+    }
 
     delete process.env[DRAPEAU];
     BACS.oublierLesSondes();
@@ -559,8 +629,68 @@ const demonDeConteneurs = (() => {
 
     const dispo = BACS.choisir();
     const peutExecuter = dispo.bac !== null;
-    verifier(peutExecuter,
-        "même avec le drapeau posé, aucun bac ne démarre : les mesures de l'environnement sont fausses");
+
+    // ══════════════════════════════════════════════════════════════════════
+    // UNE MACHINE QUI NE SAIT PAS CLOISONNER DOIT LE DIRE, PAS SE TROMPER
+    // ══════════════════════════════════════════════════════════════════════
+    //
+    // ⚠️ CE QUI SUIT VIENT D'UN BUG MESURÉ SUR LE RUNNER, ET IL ÉTAIT VILAIN.
+    //
+    // Sur les runners d'intégration continue, le noyau refuse à `unshare` de
+    // créer ses espaces de noms. `unshare` se plaint sur stderr et sort avec
+    // le code 1, en quelques millisecondes, sans que rien n'ait tourné.
+    //
+    // Or services/bacDExecution.js lit toute plainte « unshare: … » suivie
+    // d'un code non nul comme la signature d'un programme TUÉ PAR LA LIMITE
+    // DE CALCUL — c'est le cas qu'il avait mesuré sur la machine d'origine.
+    // Résultat là-bas, relevé dans le journal :
+    //
+    //     {"ok":false,"tue":true,"raison":"arrêté : 5 s de calcul dépassées",
+    //      "bac":"processus","dureeMs":7}
+    //
+    // Sept millisecondes pour « cinq secondes de calcul ». Le marchand
+    // croyait son programme trop coûteux, et la boucle de correction payait
+    // un appel de modèle pour réécrire un code sans aucune faute.
+    //
+    // D'où deux chemins, et AUCUN n'est un saut silencieux :
+    //
+    //   • là où les espaces de noms marchent, toute la section mesure le bac
+    //     pour de vrai, comme avant ;
+    //   • là où ils ne marchent pas, on mesure CE QUI DOIT ARRIVER ALORS —
+    //     un refus, et surtout pas une exécution mal expliquée. Le runner
+    //     devient ainsi le gardien du bug qu'il a révélé.
+    if (!espacesDeNomsUtilisables && !peutExecuter) {
+        console.log("⏭️  Espaces de noms non créables sur cette machine — on vérifie le REFUS.");
+
+        verifier(dispo.bac === null,
+            `un bac est retenu alors que cette machine ne sait pas créer d'espaces de noms ` +
+            `(${dispo.bac?.id}) : l'épreuve ne mesure pas ce qu'elle prétend`);
+
+        verifier(/fichiers|espace|namespace|utilisable|garanti/i.test(String(dispo.raison) +
+                 JSON.stringify(dispo.ecartes || [])),
+            `le refus n'explique pas ce qui manque : ${JSON.stringify(dispo.raison)}`);
+
+        const r = await bac.executer({ code: 'console.log("resultat:", 6*7);' });
+
+        verifier(r.refuse === true,
+            `l'exécution est TENTÉE sur une machine qui ne sait pas cloisonner : ` +
+            `${JSON.stringify(r).slice(0, 220)}`);
+
+        // LA VÉRIFICATION QUI COMPTE, celle qui garde le bug corrigé.
+        verifier(!/calcul dépass/i.test(String(r.raison)),
+            `le refus est présenté comme un dépassement de calcul (« ${r.raison} ») alors que ` +
+            "RIEN n'a tourné. C'est le défaut du 2026-11-28 : toute plainte de l'outil " +
+            "d'isolement était lue comme « votre programme a consommé trop de CPU ». Le " +
+            "marchand corrigeait un code sans faute, et payait un appel de modèle pour ça");
+
+        verifier(r.tue !== true,
+            `l'exécution est rapportée comme « tuée par une limite » alors qu'elle n'a jamais ` +
+            `démarré : ${JSON.stringify(r.raison)}`);
+    } else {
+        verifier(peutExecuter,
+            "même avec le drapeau posé, aucun bac ne démarre alors que cette machine SAIT créer " +
+            "des espaces de noms : les mesures de l'environnement sont fausses");
+    }
 
     if (peutExecuter) {
         // ── CODE SIMPLE ──────────────────────────────────────────────────

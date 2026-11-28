@@ -219,48 +219,32 @@ function commandeIsolee({ bac, lang, dossier, limites }) {
     const bornes = `ulimit -t ${limites.cpuSecondes} -f ${limites.fichierKo} -u ${limites.processusMax}`;
     const ligne = `${bornes} && exec ${programme}`;
 
-    if (bac.id === "conteneur") {
-        // ── LA COMMANDE VIENT DU REGISTRE, PAS D'ICI ─────────────────────
-        //
-        // ⚠️ ELLE ÉTAIT ÉCRITE ICI, ET DEUX DÉFAUTS Y DORMAIENT — invisibles
-        // sur cette machine, parce que le démon n'y répond pas et que cette
-        // branche ne s'exécutait donc jamais.
-        //
-        //   1. « ${DOSSIER} » était une chaîne LITTÉRALE, un marqueur laissé
-        //      en attendant : la fonction ne recevait même pas le dossier.
-        //      Docker montait donc un chemin de l'hôte nommé « ${DOSSIER} ».
-        //   2. /travail portait DEUX montages, un tmpfs et un bind. Docker
-        //      refuse : « Duplicate mount point: /travail », code 125.
-        //
-        // Sur un runner d'intégration continue, où un démon RÉPOND, ce bac
-        // était retenu et chaque exécution échouait — 121 fois de suite,
-        // pendant que le système annonçait « degrade: false ».
-        //
-        // La forme vit maintenant dans config/bacs.js, à côté de l'épreuve
-        // qui la met à l'essai. C'est ce qui garantit que la commande MESURÉE
-        // est la commande EXÉCUTÉE : deux copies auraient dérivé, et c'est la
-        // copie qu'on ne mesure pas qui casse.
-        return bac.invocation({ dossier, limites, ligne });
+    // ── LA COMMANDE VIENT DU REGISTRE, PAS D'ICI ─────────────────────────
+    //
+    // ⚠️ ELLE ÉTAIT ÉCRITE ICI, UN BAC PAR BRANCHE, ET DEUX DÉFAUTS DORMAIENT
+    // DANS CELLE DU CONTENEUR — invisibles sur cette machine, parce que le
+    // démon n'y répond pas et que cette branche ne s'exécutait jamais.
+    //
+    //   1. « ${DOSSIER} » était une chaîne LITTÉRALE, un marqueur laissé en
+    //      attendant : la fonction ne recevait même pas le dossier. Docker
+    //      montait donc un chemin de l'hôte nommé « ${DOSSIER} ».
+    //   2. /travail portait DEUX montages, un tmpfs et un bind. Docker
+    //      refuse : « Duplicate mount point: /travail », code 125.
+    //
+    // Sur un runner d'intégration continue, où un démon RÉPOND, ce bac était
+    // retenu et chaque exécution échouait — 121 fois de suite, pendant que le
+    // système annonçait « degrade: false ».
+    //
+    // Chaque bac porte maintenant sa commande dans config/bacs.js, à côté de
+    // l'épreuve qui la met à l'essai. C'est ce qui garantit que la commande
+    // MESURÉE est la commande EXÉCUTÉE : deux copies finissent par dériver, et
+    // c'est toujours la copie qu'on ne mesure pas qui casse.
+    if (typeof bac.invocation !== "function") {
+        // Un bac sans commande ne peut rien lancer. On le dit fort plutôt que
+        // de laisser `spawn` échouer sur une valeur indéfinie.
+        throw new Error(`le bac « ${bac.id} » ne porte aucune commande (invocation)`);
     }
-
-    return {
-        commande: "unshare",
-        // ── `--net` FERME VRAIMENT LE RÉSEAU ─────────────────────────────
-        //
-        // ⚠️ AJOUTÉ APRÈS MESURE, ET LE TROU ÉTAIT SÉRIEUX. Sans ce drapeau,
-        // le code exécuté avait le réseau COMPLET : mesuré, une connexion TCP
-        // vers 1.1.1.1:443 aboutissait et le DNS résolvait example.com.
-        //
-        // Comme le système de fichiers n'est pas étanche non plus, les deux
-        // se combinaient en la pire des situations : lire un fichier de la
-        // machine, puis l'envoyer dehors. Un vol complet, sans rien casser.
-        //
-        // Avec `--net`, l'espace réseau est vide : mesuré, ENETUNREACH, et le
-        // DNS ne répond plus. C'est le seul des deux murs manquants que cette
-        // machine permet de fermer — on le ferme.
-        args: ["--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "--net",
-            "bash", "-c", ligne],
-    };
+    return bac.invocation({ dossier, limites, ligne });
 }
 
 function lancer({ bac, lang, dossier, limites }) {

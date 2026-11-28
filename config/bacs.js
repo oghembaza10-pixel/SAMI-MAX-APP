@@ -196,13 +196,31 @@ const BACS = {
     conteneur: {
         id: "conteneur",
         libelle: "Conteneur jetable",
+        // ⚠️ CINQ DE CES SIX AXES DISAIENT « TENU » SANS QU'AUCUNE COMMANDE
+        // NE L'AIT JAMAIS VÉRIFIÉ. Corrigé le 2026-11-28.
+        //
+        // La doctrine de ce fichier est écrite en tête : « chaque mot a été
+        // VÉRIFIÉ par une commande sur cette machine ». Ce bac n'a jamais été
+        // exécuté — ni ici, ni ailleurs. Il annonçait pourtant réseau fermé,
+        // cpu, horloge et mémoire bornés, processus isolés.
+        //
+        // Un exemple suffit à montrer que ce n'était pas une formalité :
+        // l'arrêt par minuterie tue le GROUPE du processus lancé, c'est-à-dire
+        // le client `docker`. Le conteneur, lui, continue. Un programme qui
+        // dort 120 s aurait donc survécu à « horloge : borne ».
+        //
+        // « non_garanti » est le mot que le vocabulaire réserve à « on ne sait
+        // pas, donc on répond non ». C'est le mot juste tant que personne n'a
+        // mesuré. Seule l'étanchéité garde sa valeur forte, parce qu'elle est
+        // la seule à porter une épreuve (voir `epreuves` plus bas) — et elle
+        // ne compte que si cette épreuve réussit.
         garanties: {
             fichiers: "etanche",
-            reseau: "ferme",
-            cpu: "borne",
-            horloge: "borne",
-            memoire: "borne",
-            processus: "isole",
+            reseau: "non_garanti",
+            cpu: "non_garanti",
+            horloge: "non_garanti",
+            memoire: "non_garanti",
+            processus: "non_garanti",
         },
         // `docker info` interroge le DÉMON, pas le binaire. C'est la
         // différence entre « installé » et « utilisable », et c'est
@@ -309,13 +327,82 @@ const BACS = {
             memoire: "borne",
             processus: "isole",
         },
+        // `unshare --version` prouve que le BINAIRE existe. Pas que le noyau
+        // laisse créer les espaces de noms — voir `epreuves` juste en dessous.
         sonde: ["unshare", "--version"],
         rang: 1,
         pourquoi: "borne le temps, le calcul, la mémoire et ferme le réseau — pas les fichiers",
+
+        // La commande, écrite ici comme celle du conteneur : ce qui est
+        // mesuré doit être ce qui tourne.
+        invocation({ ligne }) {
+            return {
+                commande: "unshare",
+                // ── `--net` FERME VRAIMENT LE RÉSEAU ─────────────────────
+                //
+                // ⚠️ AJOUTÉ APRÈS MESURE, ET LE TROU ÉTAIT SÉRIEUX. Sans ce
+                // drapeau, le code exécuté avait le réseau COMPLET : mesuré,
+                // une connexion TCP vers 1.1.1.1:443 aboutissait et le DNS
+                // résolvait example.com.
+                //
+                // Comme le système de fichiers n'est pas étanche non plus, les
+                // deux se combinaient en la pire des situations : lire un
+                // fichier de la machine, puis l'envoyer dehors. Un vol
+                // complet, sans rien casser.
+                args: ["--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "--net",
+                    "bash", "-c", ligne],
+            };
+        },
+
+        // ── L'ÉPREUVE : LE NOYAU LAISSE-T-IL CRÉER CES ESPACES ? ──────────
+        //
+        // ⚠️ CE QUE CETTE ÉPREUVE A RÉVÉLÉ, ET CE QUE ÇA COÛTAIT.
+        //
+        // Sur les runners d'intégration continue, `unshare` échoue à monter
+        // ses espaces de noms. Il se plaint sur stderr et sort avec le code 1,
+        // en quelques millisecondes, sans que rien n'ait tourné.
+        //
+        // Or services/bacDExecution.js lit toute plainte « unshare: … » suivie
+        // d'un code non nul comme la signature d'un programme TUÉ PAR LA
+        // LIMITE DE CALCUL — c'est le cas qu'il avait mesuré ici. Résultat sur
+        // une telle machine : SAMII annonçait « arrêté : 5 s de calcul
+        // dépassées » au bout de 7 millisecondes, pour un programme qui
+        // n'avait jamais démarré. Le marchand croyait son code trop coûteux,
+        // et la boucle de correction payait un appel de modèle pour réécrire
+        // un programme sans aucune faute.
+        //
+        // L'épreuve tranche à la source : si les espaces de noms ne peuvent
+        // pas être créés, le bac est refusé avec une raison lisible, et plus
+        // aucune exécution ne part pour être mal expliquée.
+        //
+        // Un `exit 0` suffit : `unshare` échoue AVANT de lancer la commande
+        // quand il ne peut pas monter ses espaces. Réussir prouve donc qu'ils
+        // ont été créés — ce qui est le préalable des deux axes couverts.
+        epreuves: {
+            processus: { timeoutMs: 10000, script: () => "exit 0" },
+            reseau:    { timeoutMs: 10000, script: () => "exit 0" },
+        },
         // Le drapeau, écrit en toutes lettres. Une phrase qui dit ce qu'on
         // accepte : impossible de la poser en croyant activer autre chose.
         drapeau: "EXECUTION_CODE_SANS_ISOLATION_FICHIERS",
         valeurDrapeau: "JE SAIS QUE LE CODE PEUT LIRE ET ECRIRE SUR LA MACHINE",
+        // ── CE DRAPEAU NE LÈVE QUE CE QU'IL NOMME ────────────────────────
+        //
+        // ⚠️ IL LEVAIT TOUT, ET C'ÉTAIT UN TROU. Son nom ne parle que des
+        // FICHIERS, et sa phrase d'activation ne parle que de lire et écrire
+        // sur la machine. Il levait pourtant n'importe quelle garantie
+        // manquante.
+        //
+        // Mesuré sur un runner d'intégration continue : le noyau y refuse à
+        // `unshare` de créer ses espaces de noms, donc ni les processus ni le
+        // réseau ne sont cloisonnés. Le drapeau ouvrait quand même le bac —
+        // et chaque exécution repartait dans l'enveloppe cassée, rapportée
+        // comme « arrêté : 5 s de calcul dépassées » au bout de sept
+        // millisecondes.
+        //
+        // Quelqu'un qui pose ce drapeau accepte que le code lise ses
+        // fichiers. Il n'a pas accepté qu'il sorte sur le réseau avec.
+        drapeauCouvre: ["fichiers"],
     },
 };
 
@@ -477,11 +564,14 @@ function garantiesMesurees(idBac) {
     if (!b) return null;
 
     const g = { ...b.garanties };
-    if (!b.epreuves) return g;   // bac mesuré à la main : voir ci-dessus
 
-    for (const axe of AXES) {
+    // Un axe qui porte une épreuve ne vaut que ce que l'épreuve prouve. Un axe
+    // qui n'en porte pas garde sa déclaration — à charge pour la déclaration
+    // de dire « non_garanti » quand rien n'a été mesuré, ce qui est désormais
+    // le cas du conteneur sur ses cinq axes jamais exécutés.
+    for (const axe of Object.keys(b.epreuves || {})) {
         if (!(axe in g)) continue;
-        g[axe] = eprouver(idBac, axe) ? g[axe] : "non_garanti";
+        if (!eprouver(idBac, axe)) g[axe] = "non_garanti";
     }
     return g;
 }
@@ -533,9 +623,26 @@ function disponible(idBac, exigences = EXIGENCES) {
     // est.
     const pose = String(process.env[b.drapeau] || "").trim().toUpperCase();
     if (b.drapeau && pose === b.valeurDrapeau) {
+        // Le drapeau ne lève que les axes qu'il NOMME (`drapeauCouvre`). Tout
+        // ce qui manque en dehors reste un refus : voir le commentaire du
+        // drapeau dans le registre, et le bug qu'il a laissé passer.
+        const couverts = new Set(b.drapeauCouvre || []);
+        const horsDrapeau = absents.filter((m) => !couverts.has(m.axe));
+
+        if (!horsDrapeau.length) {
+            return {
+                ok: true, degrade: true, manques: absents, garanties: tenues,
+                raison: `${b.libelle} — garanties manquantes (${detail}), ouvert explicitement pour du développement`,
+            };
+        }
+
+        const detailHors = horsDrapeau
+            .map((m) => `${m.axe} : « ${m.exige} » exigé, « ${m.obtenu} » obtenu`).join(" ; ");
         return {
-            ok: true, degrade: true, manques: absents, garanties: tenues,
-            raison: `${b.libelle} — garanties manquantes (${detail}), ouvert explicitement pour du développement`,
+            ok: false, degrade: false, manques: horsDrapeau, garanties: tenues,
+            raison: `${b.libelle} ne tient pas des garanties que le drapeau ne couvre PAS — `
+                  + `${detailHors}. Le drapeau ${b.drapeau} ne lève que : ${[...couverts].join(", ")}. `
+                  + "Exécution refusée.",
         };
     }
 
