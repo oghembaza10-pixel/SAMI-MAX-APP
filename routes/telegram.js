@@ -14,6 +14,7 @@ const creditsSamii = require("../services/creditsSamii");
 const telegramCommunity = require("../services/telegramCommunity");
 const transcription = require("../services/transcription");
 const produitsService = require("../services/produitsService");
+const secretaire   = require("../services/secretaire");
 
 const router = express.Router();
 const TOKEN  = CONFIG.TELEGRAM.BOT_TOKEN;
@@ -329,6 +330,23 @@ async function handleUpdate(body, base, forcedWorkspaceId) {
                 await orchestrator.process({ type: "order.cancelled.telegram", shop: "", payload: { orderId, chatId } });
                 evenements.publier(rows[0]?.workspace_id, "commande.annulee", { id: orderId, source: "telegram" });
                 await reply(chatId, tr(lang, "commandeAnnuleeId", orderId), base);
+                return;
+            }
+            // ── LE SECRÉTAIRE DU MATIN ────────────────────────────────────
+            //
+            // Le texte à envoyer est relu dans la fiche que Telegram renvoie
+            // avec le clic (cb.message.text), et non dans une table : ce qui
+            // part est donc au caractère près ce qui était affiché et validé.
+            // À qui répondre et dans quel fil sont relus dans Gmail — le clic
+            // ne transporte que l'identifiant du message.
+            //
+            // Toute la décision est dans services/secretaire.js ; ici on ne
+            // fait que router. La réponse part SANS parse_mode : elle cite
+            // l'objet du mail, et une étoile dans cet objet ferait refuser
+            // tout le message par Telegram.
+            if (data.startsWith(secretaire.OK) || data.startsWith(secretaire.IGNORE)) {
+                const issue = await secretaire.traiterClic(chatId, data, cb.message?.text || "");
+                await axios.post(`${base}/sendMessage`, { chat_id: chatId, text: issue.texte });
                 return;
             }
             if (data.startsWith("rdvconfirm_")) {

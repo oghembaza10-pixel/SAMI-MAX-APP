@@ -135,6 +135,21 @@ scheduler.add("0 9 * * *", "Guerre - compte à rebours communauté", guerreEngin
     scheduler.add("* * * * *", "Missions longues - une étape par mission due", () => missionsLongues.battement({ limite: 3 }));
     scheduler.add("*/5 * * * *", "Missions longues - reprise des abandonnées", missionsLongues.reprendreLesAbandonnees);
 
+    // ══════════════════════════════════════════════════════════════════════
+    // LE SECRÉTAIRE DU MATIN
+    // ══════════════════════════════════════════════════════════════════════
+    //
+    // 6 h UTC, c'est 7 h à Douala : le point attend déjà dans le téléphone au
+    // réveil. node-cron lit l'heure LOCALE du serveur, et Render tourne en
+    // UTC — d'où le décalage écrit ici plutôt qu'un fuseau sous-entendu.
+    //
+    // La tâche ne vise aucun workspace en particulier : elle sert tous ceux
+    // qui ont de quoi travailler (un Google actif avec gmail.send, et un
+    // Telegram actif pour la validation). Rien à ajouter ici le jour où un
+    // marchand branche les deux.
+    const secretaire = require("../services/secretaire");
+    scheduler.add("0 6 * * *", "Secrétaire - point du matin sur la boîte mail", secretaire.runDaily);
+
     scheduler.start();
 }
 
