@@ -214,24 +214,33 @@ async function executer({ langage = "javascript", code = "", fichiers = {}, limi
 // empêche Node de démarrer (« Failed to reserve virtual memory for
 // CodeRange »). La mémoire se borne par `--max-old-space-size`, qui est dans
 // la commande du langage.
-function commandeIsolee({ bac, lang, limites }) {
+function commandeIsolee({ bac, lang, dossier, limites }) {
     const programme = lang.commande(limites).map((x) => `'${String(x).replace(/'/g, "'\\''")}'`).join(" ");
     const bornes = `ulimit -t ${limites.cpuSecondes} -f ${limites.fichierKo} -u ${limites.processusMax}`;
     const ligne = `${bornes} && exec ${programme}`;
 
     if (bac.id === "conteneur") {
-        // Déclaré, jamais exécuté ici : le démon ne répond pas sur cette
-        // machine. La forme est écrite pour que le jour où il existe, il n'y
-        // ait rien à inventer — et pour que ce qui manque se lise.
-        return {
-            commande: "docker",
-            args: ["run", "--rm", "--network", "none",
-                "--memory", `${limites.memoireMo}m`, "--cpus", "1",
-                "--pids-limit", String(limites.processusMax),
-                "--read-only", "--tmpfs", "/travail:rw,size=8m",
-                "-v", `${"${DOSSIER}"}:/travail:ro`, "-w", "/travail",
-                "node:20-alpine", "sh", "-c", ligne],
-        };
+        // ── LA COMMANDE VIENT DU REGISTRE, PAS D'ICI ─────────────────────
+        //
+        // ⚠️ ELLE ÉTAIT ÉCRITE ICI, ET DEUX DÉFAUTS Y DORMAIENT — invisibles
+        // sur cette machine, parce que le démon n'y répond pas et que cette
+        // branche ne s'exécutait donc jamais.
+        //
+        //   1. « ${DOSSIER} » était une chaîne LITTÉRALE, un marqueur laissé
+        //      en attendant : la fonction ne recevait même pas le dossier.
+        //      Docker montait donc un chemin de l'hôte nommé « ${DOSSIER} ».
+        //   2. /travail portait DEUX montages, un tmpfs et un bind. Docker
+        //      refuse : « Duplicate mount point: /travail », code 125.
+        //
+        // Sur un runner d'intégration continue, où un démon RÉPOND, ce bac
+        // était retenu et chaque exécution échouait — 121 fois de suite,
+        // pendant que le système annonçait « degrade: false ».
+        //
+        // La forme vit maintenant dans config/bacs.js, à côté de l'épreuve
+        // qui la met à l'essai. C'est ce qui garantit que la commande MESURÉE
+        // est la commande EXÉCUTÉE : deux copies auraient dérivé, et c'est la
+        // copie qu'on ne mesure pas qui casse.
+        return bac.invocation({ dossier, limites, ligne });
     }
 
     return {
@@ -256,7 +265,9 @@ function commandeIsolee({ bac, lang, limites }) {
 
 function lancer({ bac, lang, dossier, limites }) {
     return new Promise((resolve) => {
-        const { commande, args } = commandeIsolee({ bac, lang, limites });
+        // `dossier` est transmis : sans lui, la commande du conteneur montait
+        // un chemin littéral « ${DOSSIER} » (voir commandeIsolee).
+        const { commande, args } = commandeIsolee({ bac, lang, dossier, limites });
 
         const enfant = spawn(commande, args, {
             cwd: dossier,

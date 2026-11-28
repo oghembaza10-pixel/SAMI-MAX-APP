@@ -58,6 +58,75 @@ const VALEUR = "JE SAIS QUE LE CODE PEUT LIRE ET ECRIRE SUR LA MACHINE";
 const MAITRE = { niveau: "maitre", palier: "pro", mode: "autonome", audience: "souverain", workspaceId: "w1" };
 
 // ══════════════════════════════════════════════════════════════════════════
+// L'INVARIANT, ET POURQUOI IL A REMPLACÉ TROIS CONSTATS D'ÉTAT
+// ══════════════════════════════════════════════════════════════════════════
+//
+// ⚠️ TROIS ASSERTIONS DE CE FICHIER ONT ÉTÉ RÉÉCRITES LE 2026-11-28, ET IL
+// FAUT DIRE POURQUOI — on ne touche pas à une mesure rouge sans l'expliquer.
+//
+// Elles exigeaient « aucun bac n'est retenu » :
+//
+//     verifier(choix.bac === null, ...)        (section 1)
+//     verifier(etat.retenu === null, ...)      (section 1 bis)
+//     verifier(choisir().bac === null, ...)    (section 2, par valeur de drapeau)
+//
+// C'était vrai sur la machine où ce test a été écrit, parce qu'aucun démon
+// Docker n'y répond. Ce n'était pas un invariant du système : c'était l'ÉTAT
+// de cette machine-là. Sur un runner d'intégration continue, où un démon
+// RÉPOND, le bac `conteneur` était retenu — et les trois assertions criaient.
+// 121 exécutions rouges, dont les trois de cette nuit.
+//
+// Or le fichier config/bacs.js annonce exactement l'inverse comme objectif :
+// « Le jour où un démon de conteneurs existe sur la machine, le bac conteneur
+// passe disponible et TOUT le reste fonctionne déjà. » Un test qui casse ce
+// jour-là mesure la machine, pas la règle.
+//
+// CE QUE LA RÈGLE DIT VRAIMENT, et ce qui est vérifié maintenant :
+//
+//     un bac n'est retenu que si son étanchéité des fichiers a été
+//     ÉPROUVÉE sur cette machine — jamais seulement déclarée.
+//
+// C'est strictement plus fort que l'ancienne formulation. L'ancienne laissait
+// passer le vrai défaut : le conteneur déclarait « etanche » sur la foi de
+// `docker info`, et était retenu avec `degrade: false` sans que personne
+// n'ait jamais poussé le mur. La nouvelle l'attrape, sur n'importe quelle
+// machine, avec ou sans démon.
+function etancheEprouvee(idBac) {
+    return BACS.garantiesMesurees(idBac)?.fichiers === "etanche";
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// LE POINT D'APPUI INDÉPENDANT, ET POURQUOI IL EST INDISPENSABLE
+// ══════════════════════════════════════════════════════════════════════════
+//
+// ⚠️ TROUVÉ PAR MUTATION, ET C'ÉTAIT GRAVE : 8 mutations sur 11 ont SURVÉCU
+// à la première version de ces assertions.
+//
+// La raison est que `etancheEprouvee()` ci-dessus interroge
+// `BACS.garantiesMesurees()` — c'est-à-dire la fonction même qu'on veut
+// surveiller. Le test demandait donc au code « es-tu sûr ? » et acceptait sa
+// parole. Casser la mesure faisait mentir le code ET le test du même coup :
+// remplacer les garanties mesurées par les garanties DÉCLARÉES — le défaut
+// exact qu'on corrige cette nuit — ne faisait rien crier du tout.
+//
+// Une garde qui reste verte quand on retire ce qu'elle surveille ne surveille
+// rien.
+//
+// D'où ce point d'appui : le test CONSTATE LUI-MÊME s'il existe un démon de
+// conteneurs sur cette machine, avec sa propre commande, sans rien demander à
+// config/bacs.js. S'il n'y en a pas, aucun bac ne PEUT avoir prouvé son
+// étanchéité — donc aucun ne doit être retenu, quoi que le code en dise.
+//
+// C'est la seule forme qui attrape une mesure truquée, parce qu'elle ne passe
+// pas par la mesure.
+const demonDeConteneurs = (() => {
+    try {
+        const { spawnSync } = require("child_process");
+        return spawnSync("docker", ["info"], { timeout: 8000, stdio: "ignore" }).status === 0;
+    } catch { return false; }
+})();
+
+// ══════════════════════════════════════════════════════════════════════════
 // 1. PAR DÉFAUT, ON N'EXÉCUTE PAS
 // ══════════════════════════════════════════════════════════════════════════
 //
@@ -69,12 +138,54 @@ const MAITRE = { niveau: "maitre", palier: "pro", mode: "autonome", audience: "s
     BACS.oublierLesSondes();
 
     const choix = BACS.choisir();
-    verifier(choix.bac === null,
-        `un bac est retenu par défaut (${choix.bac?.id}) alors qu'aucun ne ferme le système de ` +
-        "fichiers : du code écrit par un modèle pourrait lire la base et les clés");
-    verifier(choix.ecartes.some((e) => e.id === "processus" && /fichiers/i.test(e.raison)),
-        `le bac « processus » est écarté sans dire que l'isolement des fichiers manque ` +
-        `(${JSON.stringify(choix.ecartes)})`);
+
+    // ── LA GARDE QUI NE PASSE PAS PAR LA MESURE ──────────────────────────
+    //
+    // Constat indépendant : pas de démon de conteneurs sur cette machine,
+    // donc aucune étanchéité n'a pu être prouvée, donc aucun bac ne doit
+    // être retenu. Cette assertion n'interroge AUCUNE fonction de
+    // config/bacs.js — c'est ce qui lui permet d'attraper une mesure truquée.
+    if (!demonDeConteneurs) {
+        verifier(choix.bac === null,
+            `le bac « ${choix.bac?.id} » est retenu alors qu'aucun démon de conteneurs ne répond ` +
+            "sur cette machine : aucune étanchéité n'a donc pu être ÉPROUVÉE, et le bac est " +
+            "retenu sur une garantie seulement DÉCLARÉE. C'est le défaut du 2026-11-28, celui " +
+            "qui a rendu l'intégration continue rouge 121 fois pendant que le système annonçait " +
+            "« degrade: false »");
+
+        // Et le mot juste doit être employé : « non_garanti » veut dire « on
+        // ne sait pas, donc on répond non ». Sans démon, c'est la seule valeur
+        // honnête pour l'étanchéité du conteneur.
+        verifier(BACS.garantiesMesurees("conteneur").fichiers === "non_garanti",
+            `sans démon, l'étanchéité mesurée du conteneur vaut ` +
+            `« ${BACS.garantiesMesurees("conteneur").fichiers} » au lieu de « non_garanti » : ` +
+            "une garantie non éprouvée est annoncée comme tenue");
+    }
+
+    // L'invariant (voir etancheEprouvee en tête de fichier) : si un bac est
+    // retenu, son étanchéité a été ÉPROUVÉE. Sinon aucun ne l'est.
+    verifier(choix.bac === null || etancheEprouvee(choix.bac.id),
+        `le bac « ${choix.bac?.id} » est retenu alors que son étanchéité des fichiers n'est pas ` +
+        "ÉPROUVÉE sur cette machine, seulement déclarée : du code écrit par un modèle pourrait " +
+        "lire la base et les clés. C'est le défaut exact du 2026-11-28 — « docker info » répond, " +
+        "donc on supposait le mur fermé sans l'avoir poussé");
+
+    // Un bac retenu n'est jamais dégradé en silence : le mode dégradé existe,
+    // mais il exige une phrase entière dans l'environnement (section 2).
+    verifier(choix.bac === null || choix.degrade === false || process.env[DRAPEAU] === VALEUR,
+        `le bac « ${choix.bac?.id} » est retenu en mode dégradé sans que le drapeau soit posé`);
+
+    // ── LE TÉMOIN, DEMANDÉ DIRECTEMENT ───────────────────────────────────
+    //
+    // Avant, on lisait `choix.ecartes` pour vérifier que « processus » est
+    // écarté en nommant les fichiers. Mauvaise voie : `choisir()` s'arrête au
+    // PREMIER bac utilisable, donc le jour où le conteneur passe, `ecartes`
+    // est vide et le témoin disparaît sans rien dire. On interroge donc le bac
+    // directement — la réponse ne dépend plus de l'ordre.
+    const dProcessus = BACS.disponible("processus");
+    verifier(dProcessus.ok === false && /fichiers/i.test(dProcessus.raison),
+        `le bac « processus » n'est pas écarté en nommant l'isolement des fichiers : ` +
+        `${JSON.stringify(dProcessus.raison)}`);
 
     // Le conteneur est déclaré mais absent — comme gemini-pro au chantier 7.
     verifier(BACS.BACS.conteneur.garanties.fichiers === "etanche",
@@ -105,6 +216,19 @@ const MAITRE = { niveau: "maitre", palier: "pro", mode: "autonome", audience: "s
                 "trou qu'on ne voit pas");
         }
     }
+
+    // ── « etanche » FAIT PARTIE DU VOCABULAIRE ────────────────────────────
+    //
+    // C'est le mot le plus fort et la seule exigence qu'un bac doive prouver.
+    // Il manquait à NIVEAUX_DE_GARANTIE, et les lecteurs devaient le traiter
+    // en cas particulier — donc il n'était pas vraiment du vocabulaire, et un
+    // mot hors vocabulaire ne se vérifie pas.
+    verifier(BACS.NIVEAUX_DE_GARANTIE.includes("etanche"),
+        "« etanche » n'est pas dans le vocabulaire des garanties alors que c'est l'exigence " +
+        "centrale : chaque lecteur devrait l'ajouter à la main, et celui qui l'oublie laisse " +
+        "passer un mot qu'il ne sait pas lire");
+    verifier(BACS.NIVEAUX_DE_GARANTIE.includes("non_garanti"),
+        "« non_garanti » n'est pas dans le vocabulaire : « on ne sait pas » n'aurait plus de mot");
 
     // Une exigence non tenue est un refus, jamais un avertissement.
     verifier(BACS.axeTenu({ fichiers: "non_etanche" }, "fichiers", "etanche") === false,
@@ -145,9 +269,116 @@ const MAITRE = { niveau: "maitre", palier: "pro", mode: "autonome", audience: "s
     verifier(absents[0].exige === "etanche" && absents[0].obtenu === "non_etanche",
         `le manque n'est pas explicite : ${JSON.stringify(absents[0])}`);
 
-    verifier(etat.retenu === null,
-        `l'état annonce le bac « ${etat.retenu} » comme retenu alors qu'aucun ne tient les ` +
-        "garanties exigées");
+    // Même invariant que la section 1, par l'autre porte : `etat()` est la
+    // lecture que publient les pages et les journaux. Les deux lectures
+    // doivent dire la même chose — « c'est toujours celle qu'on ne regarde
+    // pas qui ment », comme le dit config/bacs.js.
+    verifier(etat.retenu === null || etancheEprouvee(etat.retenu),
+        `l'état annonce le bac « ${etat.retenu} » comme retenu alors que son étanchéité n'est ` +
+        "pas éprouvée sur cette machine");
+
+    // Et il publie les DEUX lectures : ce qu'un bac garantirait, et ce qui a
+    // été mesuré ici. Ne publier que la déclaration est ce qui a permis au
+    // conteneur de passer pour étanche sans épreuve.
+    for (const b of etat.bacs) {
+        verifier(b.mesurees && typeof b.mesurees === "object",
+            `l'état du bac « ${b.id} » ne publie pas ses garanties MESURÉES : un lecteur ne ` +
+            "pourrait pas distinguer ce qui est promis de ce qui est prouvé");
+        for (const axe of BACS.AXES) {
+            verifier(BACS.NIVEAUX_DE_GARANTIE.includes(b.mesurees[axe]),
+                `le bac « ${b.id} » mesure « ${b.mesurees[axe]} » sur l'axe « ${axe} » : ce mot ` +
+                "n'est pas du vocabulaire des garanties, donc il ne se vérifie pas");
+        }
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// 1 quater. L'ÉPREUVE ELLE-MÊME EST ÉPROUVÉE — SANS DOCKER
+// ══════════════════════════════════════════════════════════════════════════
+//
+// ⚠️ POURQUOI CETTE SECTION EXISTE : SANS ELLE, TROIS MUTATIONS SURVIVAIENT.
+//
+// Sur une machine sans démon de conteneurs — celle-ci, et le serveur de
+// production — `sonder()` répond non AVANT que l'épreuve ne parte. Tout le
+// corps de `eprouver()` est donc du code INATTEIGNABLE ici : on pouvait
+// remplacer « ok = (code de sortie === 0) » par « ok = true » sans que rien
+// ne crie, et personne ne l'aurait su avant qu'un runner avec Docker ne
+// l'exécute.
+//
+// On fabrique donc trois bacs TÉMOINS, le temps de cette section. Leur sonde
+// réussit toujours (`true`), et leur « conteneur » est un simple `sh` dont on
+// choisit le code de sortie. C'est tout ce qu'il faut pour éprouver la
+// mécanique : réussite, échec, et exception.
+//
+// `ORDRE` est figé au chargement du module, donc ajouter ces témoins ne
+// change ni `choisir()` ni aucune autre section. Ils sont retirés à la fin.
+{
+    const temoin = (id, args, extra = {}) => ({
+        id,
+        libelle: `témoin ${id}`,
+        garanties: {
+            fichiers: "etanche", reseau: "ferme", cpu: "borne",
+            horloge: "borne", memoire: "borne", processus: "isole",
+        },
+        sonde: ["true"],
+        rang: 99,
+        epreuves: { fichiers: { timeoutMs: 5000, script: () => "" } },
+        invocation: () => ({ commande: "sh", args }),
+        ...extra,
+    });
+
+    BACS.BACS.__temoin_ok__ = temoin("__temoin_ok__", ["-c", "exit 0"]);
+    BACS.BACS.__temoin_ko__ = temoin("__temoin_ko__", ["-c", "exit 11"]);
+    BACS.BACS.__temoin_boum__ = temoin("__temoin_boum__", ["-c", "exit 0"], {
+        invocation: () => { throw new Error("boum"); },
+    });
+    BACS.oublierLesEpreuves();
+
+    verifier(BACS.eprouver("__temoin_ok__", "fichiers") === true,
+        "une épreuve qui RÉUSSIT est comptée comme échouée : aucun bac ne pourrait plus jamais " +
+        "être retenu, et l'architecture serait morte le jour où le mur existe");
+
+    verifier(BACS.eprouver("__temoin_ko__", "fichiers") === false,
+        "une épreuve qui ÉCHOUE est comptée comme réussie : c'est le cœur du garde-fou. Un bac " +
+        "dont le mur cède serait annoncé étanche, et du code écrit par un modèle tournerait " +
+        "sur la machine");
+
+    verifier(BACS.eprouver("__temoin_boum__", "fichiers") === false,
+        "une épreuve IMPOSSIBLE (exception) est comptée comme réussie : on échouerait OUVERT. " +
+        "Ne pas pouvoir mesurer doit valoir non, jamais oui");
+
+    verifier(BACS.garantiesMesurees("__temoin_ko__").fichiers === "non_garanti",
+        "un axe dont l'épreuve a échoué garde sa valeur déclarée au lieu de « non_garanti »");
+
+    verifier(BACS.garantiesMesurees("__temoin_ok__").fichiers === "etanche",
+        "un axe dont l'épreuve a réussi est quand même dégradé : une garantie réellement " +
+        "prouvée serait perdue");
+
+    // ── UN AXE SANS ÉPREUVE N'EST JAMAIS ACCORDÉ ──────────────────────────
+    //
+    // Le témoin qui réussit ne déclare qu'une épreuve, pour les fichiers. Ses
+    // cinq autres axes n'ont rien prouvé. C'est précisément le cas du bac
+    // `conteneur` réel, qui annonçait six garanties sans qu'aucune commande
+    // n'ait jamais tourné — l'arrêt par minuterie, par exemple, tue le client
+    // docker et pas le conteneur, donc « horloge : borne » était faux.
+    for (const axe of ["reseau", "cpu", "horloge", "memoire", "processus"]) {
+        verifier(BACS.garantiesMesurees("__temoin_ok__")[axe] === "non_garanti",
+            `l'axe « ${axe} » est accordé sans aucune épreuve : un bac obtiendrait cinq ` +
+            "garanties sur six en n'en prouvant qu'une seule");
+    }
+
+    // Et un bac dont une épreuve échoue n'est pas utilisable, même si sa
+    // DÉCLARATION satisfait toutes les exigences.
+    const dKo = BACS.disponible("__temoin_ko__");
+    verifier(dKo.ok === false && /fichiers/i.test(dKo.raison),
+        `un bac dont l'épreuve d'étanchéité a échoué reste utilisable (${JSON.stringify(dKo.raison)}) : ` +
+        "la disponibilité se décide sur la déclaration au lieu de la mesure");
+
+    delete BACS.BACS.__temoin_ok__;
+    delete BACS.BACS.__temoin_ko__;
+    delete BACS.BACS.__temoin_boum__;
+    BACS.oublierLesSondes();
+    BACS.oublierLesEpreuves();
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -173,13 +404,37 @@ const MAITRE = { niveau: "maitre", palier: "pro", mode: "autonome", audience: "s
 // 2. LE DRAPEAU NE S'ACTIVE PAS PAR DISTRACTION
 // ══════════════════════════════════════════════════════════════════════════
 {
+    // ── ON INTERROGE LE BAC QUE LE DRAPEAU OUVRE, PAS LE CHOIX GLOBAL ─────
+    //
+    // L'ancienne version vérifiait `choisir().bac === null`. Ça parlait du
+    // choix global, donc d'un bac que ce drapeau ne concerne même pas : sur
+    // une machine où le conteneur passe, l'assertion criait pour une raison
+    // étrangère au drapeau. On demande donc directement au bac dégradé s'il
+    // s'est ouvert — c'est lui, et lui seul, que ce drapeau commande.
     for (const valeur of ["1", "true", "oui", "yes", "ok", ""]) {
         process.env[DRAPEAU] = valeur;
         BACS.oublierLesSondes();
-        verifier(BACS.choisir().bac === null,
-            `« ${DRAPEAU}=${valeur} » suffit à ouvrir l'exécution : un drapeau qu'on active ` +
+        const d = BACS.disponible("processus");
+        verifier(d.ok === false,
+            `« ${DRAPEAU}=${valeur} » suffit à ouvrir le bac dégradé : un drapeau qu'on active ` +
             "avec « 1 » finit activé par erreur, et ici l'erreur ouvre la machine");
     }
+
+    // ── ET LA PHRASE ENTIÈRE, ELLE, OUVRE BIEN ───────────────────────────
+    //
+    // Sans ce témoin, « tout est refusé » n'est pas une preuve : un drapeau
+    // cassé qui refuserait TOUT passerait pour parfaitement sûr, et personne
+    // ne pourrait plus travailler en local.
+    process.env[DRAPEAU] = VALEUR;
+    BACS.oublierLesSondes();
+    const ouvert = BACS.disponible("processus");
+    verifier(ouvert.ok === true && ouvert.degrade === true,
+        `la phrase entière n'ouvre plus le bac dégradé (${JSON.stringify(ouvert.raison)}) : le ` +
+        "drapeau ne sert plus à rien, et le développement local devient impossible");
+    verifier(/fichiers/i.test(ouvert.raison),
+        `l'ouverture dégradée ne redit pas ce qui manque (${JSON.stringify(ouvert.raison)}) : on ` +
+        "oublierait dans quel état on travaille");
+
     delete process.env[DRAPEAU];
     BACS.oublierLesSondes();
 }

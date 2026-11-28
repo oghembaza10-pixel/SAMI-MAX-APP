@@ -41,9 +41,26 @@
 // « isole le système de fichiers », donc aucune exécution ne part. Ce n'est
 // pas une panne : c'est le seul état honnête tant que le mur n'existe pas.
 //
-// L'abstraction est complète et testée. Le jour où un démon de conteneurs
-// existe sur la machine, le bac `conteneur` passe disponible et TOUT le reste
-// — permissions, limites, boucle de correction, nettoyage — fonctionne déjà.
+// L'abstraction est complète et testée. Mais — et cette phrase a été corrigée
+// le 2026-11-28, parce qu'elle était fausse et que sa fausseté a coûté cher —
+// un démon de conteneurs qui RÉPOND ne suffit PAS à rendre le bac
+// `conteneur` disponible.
+//
+// Elle disait : « Le jour où un démon de conteneurs existe sur la machine, le
+// bac conteneur passe disponible et TOUT le reste fonctionne déjà. » C'est
+// exactement ce qui s'est produit sur les runners d'intégration continue, où
+// un démon répond — et rien ne fonctionnait : la commande du bac était un
+// brouillon à marqueur non substitué, et chaque exécution échouait avec
+// « Duplicate mount point: /travail ». 121 exécutions rouges, pendant que le
+// système annonçait « degrade: false » et six garanties tenues.
+//
+// Un démon qui répond rend le bac UTILISABLE (voir `sonde`). Ce qui le rend
+// DISPONIBLE, c'est une épreuve réussie par axe (voir `epreuves` et
+// `garantiesMesurees`) : on pousse le mur avant de l'annoncer. Aujourd'hui
+// seule l'étanchéité des fichiers a une épreuve ; les cinq autres axes du
+// conteneur valent donc « non_garanti », et c'est honnête — aucune commande
+// ne les a jamais vérifiés. L'arrêt par minuterie, par exemple, tue le client
+// docker et non le conteneur : « horloge : borne » était une supposition.
 //
 // Un drapeau d'environnement permet d'ouvrir le bac dégradé pour du
 // développement local. Il est nommé pour qu'on ne puisse pas le poser par
@@ -68,7 +85,13 @@
 //
 // « non_etanche » et « non_garanti » ne sont pas des nuances d'écriture : ce
 // sont des refus. Une tâche qui exige un axe non tenu n'est pas exécutée.
-const NIVEAUX_DE_GARANTIE = ["ferme", "isole", "borne", "non_etanche", "non_garanti"];
+//   "etanche"      le périmètre est clos : mesuré, le code n'en sort pas
+//
+// « etanche » manquait à cette liste alors que c'est le mot le plus fort du
+// vocabulaire et la seule exigence qu'un bac doive prouver. Les lecteurs
+// devaient le traiter en cas particulier — donc il n'était pas vraiment du
+// vocabulaire, et un mot hors vocabulaire ne se vérifie pas.
+const NIVEAUX_DE_GARANTIE = ["etanche", "ferme", "isole", "borne", "non_etanche", "non_garanti"];
 
 // Les axes sur lesquels un bac se juge. Nommés une fois, comparés partout :
 // un axe ajouté au registre et oublié dans une exigence serait un trou qui
@@ -184,9 +207,73 @@ const BACS = {
         // `docker info` interroge le DÉMON, pas le binaire. C'est la
         // différence entre « installé » et « utilisable », et c'est
         // exactement là que cette machine échoue.
+        //
+        // ⚠️ MAIS ÇA NE PROUVE PAS L'ÉTANCHÉITÉ, et c'est le défaut qui a
+        // coûté 121 exécutions rouges de l'intégration continue. Voir
+        // `epreuves` juste en dessous : la sonde dit « utilisable », l'épreuve
+        // dit « étanche ». Les confondre, c'est annoncer un mur qu'on n'a
+        // jamais poussé.
         sonde: ["docker", "info"],
         rang: 0,
         pourquoi: "la seule forme qui ferme aussi le système de fichiers",
+
+        // ── LA COMMANDE, ÉCRITE ICI ET NULLE PART AILLEURS ───────────────
+        //
+        // Elle vivait dans services/bacDExecution.js, et l'épreuve ci-dessous
+        // aurait donc mesuré une commande DIFFÉRENTE de celle qui tourne. Une
+        // mesure qui ne porte pas sur l'objet réel ne mesure rien : c'est
+        // exactement comme ça qu'un bac cassé a pu se déclarer étanche.
+        //
+        // Un seul point de montage par chemin. L'ancienne forme en posait
+        // DEUX sur /travail — un tmpfs et un bind — et Docker refusait tout :
+        // « Duplicate mount point: /travail », code 125, à chaque exécution.
+        // Le dossier est monté en écriture : il est jetable, créé par
+        // exécution et effacé dans un `finally`, donc rien n'en survit. C'est
+        // ce qui donne au programme un répertoire de travail utilisable, ce
+        // que le tmpfs voulait offrir sans y parvenir.
+        // Rend l'invocation ENTIÈRE — binaire compris. Rendre seulement les
+        // arguments obligerait l'appelant à savoir qu'il s'agit de docker, et
+        // c'est précisément ce genre de savoir dispersé qui laisse deux
+        // endroits dériver l'un de l'autre.
+        invocation({ dossier, limites, ligne, image = "node:20-alpine" }) {
+            return {
+                commande: "docker",
+                args: ["run", "--rm", "--network", "none",
+                    "--memory", `${limites.memoireMo}m`, "--cpus", "1",
+                    "--pids-limit", String(limites.processusMax),
+                    "--read-only",
+                    "--tmpfs", "/tmp:rw,size=8m,noexec,nosuid",
+                    "-v", `${dossier}:/travail:rw`, "-w", "/travail",
+                    image, "sh", "-c", ligne],
+            };
+        },
+
+        // ── L'ÉPREUVE : ON POUSSE LE MUR AVANT DE L'ANNONCER ─────────────
+        //
+        // Trois questions, posées DANS le bac, avec la commande réelle :
+        //
+        //   1. la racine refuse-t-elle l'écriture ?       (--read-only)
+        //   2. un fichier de l'hôte, hors du montage, est-il invisible ?
+        //   3. le bac est-il seulement utilisable ?       (sinon on ne prouve
+        //                                                 rien, on constate)
+        //
+        // Un code de sortie distinct par échec, pour que le refus se lise.
+        // L'axe reste « non_garanti » tant que l'épreuve n'a pas réussi : on
+        // échoue FERMÉ, jamais en supposant.
+        epreuves: {
+            fichiers: {
+                // 90 s parce que le premier appel peut télécharger l'image.
+                // Le coût ne se paie que là où un démon répond : ailleurs, la
+                // sonde échoue d'abord et l'épreuve n'est jamais lancée.
+                timeoutMs: 90000,
+                script: (temoinHote) => [
+                    `touch /interdit 2>/dev/null && exit 11`,
+                    `[ -e '${temoinHote}' ] && exit 12`,
+                    `echo ok > ./ecriture 2>/dev/null || exit 13`,
+                    `exit 0`,
+                ].join("\n"),
+            },
+        },
     },
 
     // ── LE PROCESSUS CLOISONNÉ : réel, mesuré, et incomplet ──────────────
@@ -258,7 +345,157 @@ function sonder(idBac) {
     return ok;
 }
 
+// ── L'ÉPREUVE : CE QUI SÉPARE « DÉCLARÉ » DE « TENU » ────────────────────
+//
+// LE DÉFAUT QUE CECI CORRIGE, ET SON COÛT RÉEL.
+//
+// `sonde` répondait à « ce bac est-il utilisable ? ». Personne ne répondait à
+// « son mur tient-il ? ». Le bac `conteneur` déclarait donc
+// « fichiers: etanche » sur la seule foi de `docker info` — qui prouve qu'un
+// démon répond, rien de plus.
+//
+// Conséquence mesurée : sur toute machine où un démon Docker existe — les
+// runners d'intégration continue en sont — le conteneur était retenu avec
+// `degrade: false`, et sa commande échouait ensuite à CHAQUE exécution
+// (« Duplicate mount point: /travail », code 125). 121 exécutions rouges, et
+// un système qui annonçait une garantie qu'il n'avait jamais éprouvée.
+//
+// Le fichier portait déjà la bonne règle, un étage plus bas : « Un bac n'est
+// jamais disponible parce qu'un binaire existe ». Elle valait aussi pour les
+// garanties : un bac n'est jamais étanche parce qu'un démon répond.
+//
+// ── ON ÉCHOUE FERMÉ ──────────────────────────────────────────────────────
+//
+// Pas d'épreuve, épreuve échouée, épreuve impossible : l'axe vaut
+// « non_garanti ». Jamais l'inverse. Un doute se range du côté du refus.
+const cacheEpreuves = new Map();
+
+function eprouver(idBac, axe) {
+    const cle = `${idBac}:${axe}`;
+    if (cacheEpreuves.has(cle)) return cacheEpreuves.get(cle);
+
+    const b = BACS[idBac];
+    const e = b?.epreuves?.[axe];
+    if (!e || typeof b.invocation !== "function") {
+        cacheEpreuves.set(cle, false);
+        return false;
+    }
+    // La sonde d'abord : inutile de perdre le délai de l'épreuve pour
+    // constater l'absence d'un démon que la sonde voit en quelques
+    // millisecondes. C'est ce qui rend le coût nul là où Docker n'est pas.
+    if (!sonder(idBac)) {
+        cacheEpreuves.set(cle, false);
+        return false;
+    }
+
+    const fs = require("fs");
+    const os = require("os");
+    const path = require("path");
+    const { spawnSync } = require("child_process");
+
+    let racine = null;
+    let ok = false;
+    try {
+        // Deux dossiers frères : un SEUL est monté dans le bac. Le témoin vit
+        // dans l'autre — donc sur l'hôte, hors du montage. S'il est visible
+        // depuis l'intérieur, le périmètre n'est pas clos.
+        racine = fs.mkdtempSync(path.join(os.tmpdir(), "samii-epreuve-"));
+        const dedans = path.join(racine, "dedans");
+        const dehors = path.join(racine, "dehors");
+        fs.mkdirSync(dedans);
+        fs.mkdirSync(dehors);
+        const temoin = path.join(dehors, "temoin-hote");
+        fs.writeFileSync(temoin, "ce fichier ne doit jamais etre lisible depuis le bac\n");
+
+        const { commande, args } = b.invocation({
+            dossier: dedans,
+            limites: LIMITES,
+            ligne: e.script(temoin),
+        });
+        const r = spawnSync(commande, args, { timeout: e.timeoutMs || 30000, stdio: "ignore" });
+        ok = r.status === 0;
+
+        if (!ok) {
+            // On le dit, et on dit lequel des trois murs a cédé. Un refus
+            // qu'on ne sait pas expliquer finit par être contourné.
+            const pourquoi = { 11: "la racine est accessible en écriture",
+                12: "un fichier de l'hôte est visible depuis le bac",
+                13: "le bac n'a pas pu écrire dans son propre dossier",
+                125: "la commande du bac est refusée par le démon" }[r.status]
+                || `code ${r.status}${r.error ? ` — ${r.error.message}` : ""}`;
+            console.warn(`⚠️ bac « ${idBac} » : l'étanchéité des ${axe} n'est PAS prouvée — ${pourquoi}. Exécution refusée.`);
+        }
+    } catch (err) {
+        console.warn(`⚠️ bac « ${idBac} » : épreuve des ${axe} impossible — ${err.message}. Exécution refusée.`);
+        ok = false;
+    } finally {
+        try { if (racine) fs.rmSync(racine, { recursive: true, force: true }); } catch { /* rien à sauver */ }
+    }
+
+    cacheEpreuves.set(cle, ok);
+    return ok;
+}
+
+// Les garanties RÉELLEMENT tenues : la déclaration, moins tout axe dont
+// l'épreuve n'a pas réussi.
+//
+// La déclaration elle-même n'est pas touchée — `BACS.conteneur.garanties`
+// continue de dire « etanche », parce que c'est bien ce que cette forme
+// garantirait. La différence entre ce qu'un bac garantirait et ce qu'on a
+// vérifié ici est exactement l'information qui manquait.
+// ── UN BAC QUI EXIGE DES ÉPREUVES NE RIEN OBTIENT GRATUITEMENT ───────────
+//
+// ⚠️ LE DÉFAUT LE PLUS SÉRIEUX DE CETTE JOURNÉE EST ICI, ET IL EST PLUS
+// LARGE QUE L'ÉTANCHÉITÉ.
+//
+// Le bac `conteneur` déclarait SIX garanties — fichiers étanches, réseau
+// fermé, cpu borné, horloge bornée, mémoire bornée, processus isolés — et
+// AUCUNE n'avait jamais été exécutée sur une machine. La doctrine du fichier
+// est pourtant écrite en tête : « chaque mot a été VÉRIFIÉ par une commande
+// sur cette machine ». Pour ce bac, aucune commande n'avait tourné.
+//
+// Un exemple concret, et il suffit : l'arrêt par minuterie tue le GROUPE du
+// processus lancé — c'est-à-dire le client `docker`. Le conteneur, lui,
+// continue. Un programme qui dort 120 s survivrait donc à la limite
+// d'horloge, alors que le bac annonce « horloge : borne ».
+//
+// LA RÈGLE, DÉSORMAIS : pour un bac qui déclare des `epreuves`, tout axe
+// qu'aucune épreuve réussie ne couvre vaut « non_garanti ». C'est le mot que
+// le vocabulaire de ce fichier réserve à « on ne sait pas, donc on répond
+// non ». Il n'y a pas de demi-garantie.
+//
+// Le bac `processus`, lui, n'a pas d'`epreuves` : ses six axes ont été
+// mesurés à la main, commande par commande, et le registre raconte chaque
+// mesure. Ses déclarations tiennent donc telles quelles.
+//
+// La déclaration n'est jamais réécrite : `BACS.conteneur.garanties.fichiers`
+// continue de dire « etanche », parce que c'est ce que cette forme
+// garantirait. L'écart entre ce qu'un bac promet et ce qu'on a prouvé est
+// exactement l'information qui manquait.
+function garantiesMesurees(idBac) {
+    const b = BACS[idBac];
+    if (!b) return null;
+
+    const g = { ...b.garanties };
+    if (!b.epreuves) return g;   // bac mesuré à la main : voir ci-dessus
+
+    for (const axe of AXES) {
+        if (!(axe in g)) continue;
+        g[axe] = eprouver(idBac, axe) ? g[axe] : "non_garanti";
+    }
+    return g;
+}
+
+// Les sondes et les épreuves s'oublient SÉPARÉMENT, et c'est voulu.
+//
+// Une sonde est bon marché (un `docker info`, quelques millisecondes) et son
+// résultat peut changer avec la configuration — un test qui pose un drapeau a
+// besoin de la rejouer. Une épreuve, elle, lance un vrai conteneur : elle
+// mesure la MACHINE, que nulle variable d'environnement ne change. Les vider
+// ensemble faisait repartir un conteneur à chaque appel — huit fois dans la
+// seule suite d'exécution de code.
 function oublierLesSondes() { cache.clear(); }
+function oublierLesEpreuves() { cacheEpreuves.clear(); }
 
 // Le bac est-il installé ET autorisé à servir ?
 //
@@ -278,9 +515,12 @@ function disponible(idBac, exigences = EXIGENCES) {
     // manque est nommé axe par axe : « fichiers : etanche exigé, non_etanche
     // obtenu ». Un refus qu'on ne sait pas expliquer se contourne, parce que
     // personne ne comprend ce qu'il protège.
-    const absents = manques(b.garanties, exigences);
+    // Les garanties MESURÉES, pas les déclarées. Comparer la déclaration aux
+    // exigences revenait à demander au bac s'il se croit sûr.
+    const tenues = garantiesMesurees(idBac);
+    const absents = manques(tenues, exigences);
     if (!absents.length) {
-        return { ok: true, degrade: false, raison: b.libelle, manques: [], garanties: b.garanties };
+        return { ok: true, degrade: false, raison: b.libelle, manques: [], garanties: tenues };
     }
 
     const detail = absents.map((m) => `${m.axe} : « ${m.exige} » exigé, « ${m.obtenu} » obtenu`).join(" ; ");
@@ -294,13 +534,13 @@ function disponible(idBac, exigences = EXIGENCES) {
     const pose = String(process.env[b.drapeau] || "").trim().toUpperCase();
     if (b.drapeau && pose === b.valeurDrapeau) {
         return {
-            ok: true, degrade: true, manques: absents, garanties: b.garanties,
+            ok: true, degrade: true, manques: absents, garanties: tenues,
             raison: `${b.libelle} — garanties manquantes (${detail}), ouvert explicitement pour du développement`,
         };
     }
 
     return {
-        ok: false, degrade: false, manques: absents, garanties: b.garanties,
+        ok: false, degrade: false, manques: absents, garanties: tenues,
         raison: `${b.libelle} ne tient pas les garanties exigées — ${detail}. Exécution refusée.`,
     };
 }
@@ -343,7 +583,12 @@ function etat() {
             return {
                 id, libelle: BACS[id].libelle,
                 installe: sonder(id),
+                // Les DEUX, et c'est le point. `garanties` dit ce que cette
+                // forme garantirait ; `mesurees` dit ce qui a été éprouvé sur
+                // cette machine. Ne publier que la première laissait croire à
+                // un mur que personne n'avait poussé.
                 garanties: BACS[id].garanties,
+                mesurees: garantiesMesurees(id),
                 utilisable: d.ok,
                 degrade: Boolean(d.degrade),
                 manques: d.manques,
@@ -373,6 +618,7 @@ function limites(demandees = {}) {
 
 module.exports = {
     BACS, LANGAGES, LIMITES, AXES, NIVEAUX_DE_GARANTIE, EXIGENCES, ORDRE,
-    sonder, oublierLesSondes, disponible, choisir, etat,
+    sonder, oublierLesSondes, oublierLesEpreuves, disponible, choisir, etat,
+    eprouver, garantiesMesurees,
     langage, limites, manques, axeTenu,
 };
