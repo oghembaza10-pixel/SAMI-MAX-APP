@@ -34,6 +34,7 @@ const verifier = (ok, message) => { verifs++; if (!ok) echecs.push(message); };
 
 const gmailFil   = require(path.join(RACINE, "services/gmailFil.js"));
 const secretaire = require(path.join(RACINE, "services/secretaire.js"));
+const gemini     = require(path.join(RACINE, "services/geminiService.js"));
 
 // Décode un en-tête RFC 2047 pour vérifier qu'il redonne bien l'original.
 //
@@ -280,6 +281,33 @@ function decoderEntete(valeur) {
     verifier(ignorer.verdict === "IGNORER" && ignorer.reponse === "",
         "une newsletter est classée comme à répondre : chaque matin se remplit de boutons " +
         "inutiles et le signal se noie");
+
+    // ── UNE PANNE TOTALE D'IA NE DOIT PAS PASSER POUR UNE BOÎTE CALME ─────
+    //
+    // geminiService pose `degrade: true` quand toute la chaîne de secours a
+    // échoué, et rend un texte d'attente. Ce texte ne contient pas
+    // « VERDICT: REPONDRE » : sans lecture du drapeau, CHAQUE message serait
+    // classé « rien à répondre », et le point du matin annoncerait une boîte
+    // calme un jour où SAMII n'a rien pu lire du tout.
+    //
+    // C'est le défaut relevé dans l'audit à propos du Chat — affirmer au lieu
+    // d'avouer. On vérifie ici qu'il n'est pas reproduit.
+    const geminiReel = gemini.chatLibre;
+    gemini.chatLibre = async () => ({
+        degrade: true, motif: "quota épuisé sur toutes les clés",
+        text: "SAMII réfléchit un peu plus longtemps que prévu, réessaie dans une minute.",
+    });
+    const enPanne = await secretaire.examiner({ de: "Client <c@x.com>", sujet: "Devis", corps: "Bonjour" });
+    gemini.chatLibre = geminiReel;
+
+    verifier(enPanne.verdict === "IGNORER" && enPanne.reponse === "",
+        "en panne totale d'IA, une réponse est quand même proposée : elle serait rédigée à partir " +
+        "du texte d'attente de SAMII et envoyée à un client");
+
+    verifier(/pas été examiné/i.test(enPanne.pourquoi) && /quota épuisé/.test(enPanne.pourquoi),
+        `en panne totale d'IA, la raison annoncée est « ${enPanne.pourquoi} » : elle doit dire que ` +
+        "le message n'a PAS été examiné, et pourquoi. Sinon le point du matin range le courrier " +
+        "en « rien à répondre » et on croit sa boîte calme alors que rien n'a été lu");
 
     // Un modèle qui n'obéit pas au format ne doit PAS produire un envoi.
     // Le défaut penche du côté sûr : en cas de doute, on ne répond pas.

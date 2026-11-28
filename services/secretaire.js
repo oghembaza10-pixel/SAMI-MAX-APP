@@ -195,6 +195,28 @@ async function examiner(message) {
 
     try {
         const sortie = await gemini.chatLibre({ systemPrompt: CONSIGNE, message: resume });
+
+        // ⚠️ LA PANNE TOTALE D'IA DOIT SE DIRE, PAS SE TAIRE.
+        //
+        // geminiService pose `degrade: true` quand toute la chaîne de secours a
+        // échoué, et rend un texte d'attente (« SAMII réfléchit un peu plus
+        // longtemps que prévu »). Ce texte ne contient pas « VERDICT:
+        // REPONDRE », donc analyserVerdict le lit comme IGNORER — et chaque
+        // message de la boîte serait silencieusement classé « rien à
+        // répondre ». Le point du matin annoncerait une boîte calme un jour
+        // où SAMII n'a simplement rien pu lire.
+        //
+        // C'est exactement le défaut relevé dans l'audit à propos du Chat, qui
+        // affirme au lieu d'avouer. On le nomme ici au lieu de le reproduire.
+        if (sortie?.degrade) {
+            return {
+                verdict: "IGNORER",
+                pourquoi: `⚠️ aucun modèle n'a répondu (${sortie.motif || "cause inconnue"}) — `
+                        + "ce message n'a PAS été examiné",
+                reponse: "",
+            };
+        }
+
         const lu = analyserVerdict(sortie?.text);
         if (lu.verdict === "REPONDRE" && !lu.reponse) {
             // Le modèle a dit « réponds » sans fournir de texte. On ne propose
