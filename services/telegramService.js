@@ -6,6 +6,7 @@ const axios        = require("axios");
 const CONFIG       = require("../config");
 const orchestrator = require("../brain/orchestrator");
 const db           = require("./db");
+const coffre = require("./coffre");
 
 const TOKEN = CONFIG.TELEGRAM.BOT_TOKEN;
 const BASE  = `https://api.telegram.org/bot${TOKEN}`;
@@ -24,7 +25,10 @@ async function resolveCredentials(workspaceId) {
                 `SELECT config FROM connecteurs WHERE type = 'telegram_bot' AND actif = true AND workspace_id = $1`,
                 [workspaceId]
             );
-            const config = rows[0] ? JSON.parse(rows[0].config || "{}") : null;
+            // Lecture directe en SQL, donc hors de connectorService : le
+            // coffre doit être ouvert ici à la main. `botToken` est chiffré en
+            // base ; sans cette ligne on enverrait l'enveloppe à Telegram.
+            const config = rows[0] ? coffre.ouvrirConfig(JSON.parse(rows[0].config || "{}")) : null;
             if (config?.botToken) {
                 return { token: config.botToken, base: `https://api.telegram.org/bot${config.botToken}` };
             }
@@ -44,7 +48,10 @@ async function getAdminChatId(workspaceId) {
             [workspaceId]
         );
         if (!rows[0]) return null;
-        const config = JSON.parse(rows[0].config || "{}");
+        // `chatId` n'est pas un secret et reste en clair, mais on ouvre quand
+        // même : le jour où un champ protégé est lu ici, personne ne repassera
+        // ajouter cette ligne.
+        const config = coffre.ouvrirConfig(JSON.parse(rows[0].config || "{}"));
         return config.chatId || null;
     } catch { return null; }
 }

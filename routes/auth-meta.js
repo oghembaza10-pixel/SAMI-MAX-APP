@@ -14,6 +14,7 @@ const socketService = require("../services/socketService");
 const db = require("../services/db");
 const journalService = require("../services/journalService");
 const produitsService = require("../services/produitsService");
+const coffre = require("../services/coffre");
 const router = express.Router();
 
 const APP_ID = CONFIG.META.APP_ID;
@@ -130,7 +131,11 @@ async function resolveConnecteur(canal, externalId) {
             [canal, `%"${idField}":"${externalId}"%`]
         );
         if (!rows[0]) return null;
-        const config = typeof rows[0].config === "string" ? JSON.parse(rows[0].config) : rows[0].config;
+        // Lecture directe en SQL : on ouvre le coffre ici à la main.
+        // `pageAccessToken` est chiffré en base ; la recherche juste au-dessus
+        // porte sur `pageId`/`igAccountId`, qui restent en clair exprès.
+        const config = coffre.ouvrirConfig(
+            typeof rows[0].config === "string" ? JSON.parse(rows[0].config) : rows[0].config);
         return { workspaceId: rows[0].workspace_id, config };
     } catch {
         return null;

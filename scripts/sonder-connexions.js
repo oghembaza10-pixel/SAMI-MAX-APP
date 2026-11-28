@@ -23,6 +23,7 @@
 
 const db = require("../services/db");
 const https = require("https");
+const coffre = require("../services/coffre");
 
 const GRAPH = "https://graph.facebook.com/v25.0";
 
@@ -93,6 +94,11 @@ async function connecteur(workspaceId, type) {
         const c = rows[0];
         let config = c.config;
         if (typeof config === "string") { try { config = JSON.parse(config); } catch { config = {}; } }
+        // Cette sonde affiche des EMPREINTES de jetons, jamais les jetons. Mais
+        // elle doit les ouvrir pour les éprouver contre les API : une empreinte
+        // d'enveloppe ne dirait rien, et l'appel échouerait pour la mauvaise
+        // raison.
+        config = coffre.ouvrirConfig(config);
         return { actif: c.actif, config: config || {} };
     } catch (err) {
         console.log(`  ❌ lecture du connecteur ${type} : ${err.message}`);

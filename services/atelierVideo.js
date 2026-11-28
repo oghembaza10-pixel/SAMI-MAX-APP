@@ -38,6 +38,7 @@
 // ==========================================================================
 const db     = require("./db");
 const gemini = require("./geminiService");
+const coffre = require("./coffre");
 
 const PORTEE_ENVOI = "youtube.upload";
 
@@ -57,7 +58,12 @@ async function etatEnvoi(workspaceId) {
         if (!lignes.length) return { peutPublier: false, raison: "Google n'est pas connecté sur cet espace" };
 
         let config = {};
-        try { config = JSON.parse(lignes[0].config || "{}"); } catch { /* config illisible */ }
+        // On ouvre le coffre : `refreshToken` est chiffré en base, et c'est sa
+        // PRÉSENCE qu'on vérifie plus bas. `scope`, lui, reste en clair —
+        // c'est un champ de routage, pas un secret.
+        try {
+            config = coffre.ouvrirConfig(JSON.parse(lignes[0].config || "{}"));
+        } catch { /* config illisible */ }
 
         const portees = String(config.scope || "");
         if (!config.refreshToken) {

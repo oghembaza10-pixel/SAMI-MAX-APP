@@ -7,17 +7,36 @@
 // ======================================================
 const db = require("../services/db");
 const paliers = require("../config/paliers");
+const coffre = require("./coffre");
 
-// ── Helpers JSON ──────────────────────────────────────
+// ── Helpers JSON — ET LE SEUL ENDROIT OÙ LES JETONS S'OUVRENT ─────────────
+//
+// TOUTE lecture de ce service passe par `parseConfig`, toute écriture par
+// `stringifyConfig`. Ce sont donc les deux seuls points où brancher le
+// coffre, et c'est ce qui rend le chiffrement possible sans toucher aux
+// appelants : services/google.js continue de lire `config.refreshToken` sans
+// savoir qu'il était chiffré en base.
+//
+// Le chiffrement est par CHAMP, pas sur le blob : voir l'en-tête de
+// services/coffre.js. Huit requêtes de routage cherchent à l'intérieur de ce
+// JSON avec `config LIKE` — un blob chiffré les aurait cassées en silence,
+// et un message WhatsApp entrant n'aurait plus trouvé son workspace.
 function parseConfig(raw) {
     if (!raw) return {};
-    if (typeof raw === "object") return raw;
-    try { return JSON.parse(raw); } catch { return {}; }
+    if (typeof raw === "object") return coffre.ouvrirConfig(raw);
+    try { return coffre.ouvrirConfig(JSON.parse(raw)); } catch { return {}; }
 }
 
 function stringifyConfig(config) {
-    if (typeof config === "string") return config;
-    try { return JSON.stringify(config); } catch { return "{}"; }
+    // Une chaîne arrive déjà sérialisée. On la rouvre pour pouvoir fermer ses
+    // champs secrets : la rendre telle quelle — ce que faisait cette fonction
+    // — aurait écrit le jeton en clair sans que rien ne le signale, par le
+    // chemin même qu'on vient de protéger.
+    let objet = config;
+    if (typeof objet === "string") {
+        try { objet = JSON.parse(objet); } catch { return objet; }
+    }
+    try { return JSON.stringify(coffre.fermerConfig(objet)); } catch { return "{}"; }
 }
 
 // ── Formater une ligne PostgreSQL ─────────────────────

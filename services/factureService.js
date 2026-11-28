@@ -9,6 +9,7 @@ const db     = require("./db");
 const axios  = require("axios");
 const CONFIG = require("../config");
 const whatsapp = require("./whatsapp");
+const coffre = require("./coffre");
 
 // Même logique que routes/telegram.js resolveBotBase — dupliquée ici car non
 // exportée par le routeur, et volontairement minimale (peu de chances de
@@ -19,7 +20,9 @@ async function resolveTelegramBase(workspaceId) {
             `SELECT config FROM connecteurs WHERE type = 'telegram_bot' AND actif = true AND workspace_id = $1`,
             [workspaceId]
         );
-        const config = rows[0] ? JSON.parse(rows[0].config || "{}") : null;
+        // Lecture directe en SQL : voir services/coffre.js. `botToken` est
+        // chiffré en base.
+        const config = rows[0] ? coffre.ouvrirConfig(JSON.parse(rows[0].config || "{}")) : null;
         if (config?.botToken) return `https://api.telegram.org/bot${config.botToken}`;
     } catch { /* repli sur le bot partagé */ }
     return `https://api.telegram.org/bot${CONFIG.TELEGRAM.BOT_TOKEN}`;

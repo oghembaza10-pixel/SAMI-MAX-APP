@@ -15,6 +15,7 @@ const telegramCommunity = require("../services/telegramCommunity");
 const transcription = require("../services/transcription");
 const produitsService = require("../services/produitsService");
 const secretaire   = require("../services/secretaire");
+const coffre       = require("../services/coffre");
 
 const router = express.Router();
 const TOKEN  = CONFIG.TELEGRAM.BOT_TOKEN;
@@ -31,7 +32,9 @@ async function resolveBotToken(workspaceId) {
             `SELECT config FROM connecteurs WHERE type = 'telegram_bot' AND actif = true AND workspace_id = $1`,
             [workspaceId]
         );
-        const config = rows[0] ? JSON.parse(rows[0].config || "{}") : null;
+        // Lecture directe en SQL : le coffre s'ouvre ici à la main, sinon on
+        // utiliserait l'enveloppe du `botToken` comme s'il s'agissait du jeton.
+        const config = rows[0] ? coffre.ouvrirConfig(JSON.parse(rows[0].config || "{}")) : null;
         if (config?.botToken) return config.botToken;
     } catch (err) {
         console.error("❌ Telegram resolveBotToken :", err.message);
