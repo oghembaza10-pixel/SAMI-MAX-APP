@@ -285,4 +285,172 @@ ${(await social.analytics.couverture()).map((c) =>
 </body></html>`);
 });
 
+// ══════════════════════════════════════════════════════════════════════════
+// L'ÉCRAN DES MESURES — CE QUE LES CHIFFRES DISENT VRAIMENT
+// ══════════════════════════════════════════════════════════════════════════
+//
+// POURQUOI CET ÉCRAN N'EXISTAIT PAS, ET CE QUE ÇA A COÛTÉ
+//
+// Au 2026-11-28, AUCUN fichier de routes/, views/ ou public/ ne lisait
+// `social_analytics`. 1766 relevés dormaient dans la base et personne ne
+// pouvait les regarder. D'où la question du propriétaire — « c'est où tu
+// vois, il y a des commentaires, il y a des likes ? Moi, je ne vois nulle
+// part » — et d'où le fait qu'il ait découvert mon erreur avant moi : j'avais
+// annoncé 90 likes en sommant une table qui relit 17,5 fois chaque
+// publication. La vraie réponse était 7.
+//
+// Tout le calcul est dans services/mesuresSociales.js, qui explique la
+// déduplication. Ici, on affiche — et on affiche AUSSI le nombre de relevés
+// repliés, pour que le chiffre soit vérifiable et pas seulement affirmé.
+//
+// ── CETTE PAGE EST FERMÉE CHEZ LA PARTENAIRE, SANS RIEN AJOUTER ───────────
+//
+// Deux fermetures indépendantes, et c'est voulu. D'abord `requireFondateur`
+// en tête de ce fichier. Ensuite la porte d'index.js : `cheminsAutorises`
+// rend null pour la maison et laisse tout passer, mais chez une communauté
+// qui déclare ses modules, un chemin non déclaré est fermé PAR DÉFAUT. Une
+// route neuve tombe donc du côté sûr sans toucher config/modules-qg.js.
+//
+// ⚠️ AUCUN BACKTICK DANS LES COMMENTAIRES SOUS CE POINT : la page est
+// construite avec res.send et un gabarit, et un backtick dans un commentaire
+// à l'intérieur fermerait le gabarit — l'erreur serait alors signalée des
+// centaines de lignes plus loin. C'est le piège qui a coûté huit fois ici.
+router.get("/mesures", async (req, res) => {
+    const COM = res.locals?.COM || require("../config/communautes").get("samii");
+    const mesuresSociales = require("../services/mesuresSociales");
+
+    const [tb, boucle] = await Promise.all([
+        mesuresSociales.tableauDeBord(COM).catch((e) => ({ erreur: e.message })),
+        mesuresSociales.etatDeLaBoucle().catch((e) => ({ erreur: e.message, parAgent: [], muets: [] })),
+    ]);
+
+    if (tb.erreur) {
+        return res.status(500).send(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
+<title>Mesures</title></head><body style="background:#06080f;color:#e8e6df;font-family:system-ui;padding:24px">
+<h1>Mesures indisponibles</h1><p>${echapper(tb.erreur)}</p></body></html>`);
+    }
+
+    const t = tb.total;
+    const nb = (v) => Number(v || 0).toLocaleString("fr-FR");
+    const extrait = (s, n = 90) => {
+        const x = String(s || "").replace(/\s+/g, " ").trim();
+        return x.length > n ? x.slice(0, n) + "…" : x || "(sans texte)";
+    };
+
+    res.send(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mesures SAMII</title>
+<style>
+ body{background:#06080f;color:#e8e6df;font-family:system-ui,Arial,sans-serif;margin:0;padding:16px;line-height:1.5}
+ h1{font-size:1.25rem;margin:0 0 4px} h2{font-size:1rem;margin:26px 0 10px;color:#5ad4ff}
+ .sous{color:#8a8f9e;font-size:.85rem;margin-bottom:18px}
+ .bandeau{background:#0e1320;border:1px solid #1c2436;border-radius:10px;padding:14px 16px;margin-bottom:16px}
+ .alerte{border-color:#e0b341;background:#1d1707}
+ .grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+ .tuile{background:#0e1320;border:1px solid #1c2436;border-radius:10px;padding:12px 14px}
+ .tuile b{display:block;font-size:1.7rem;line-height:1.1;color:#fff;font-variant-numeric:tabular-nums}
+ .tuile span{color:#8a8f9e;font-size:.78rem}
+ .zero b{color:#8a8f9e}
+ table{width:100%;border-collapse:collapse;font-size:.85rem}
+ th{text-align:left;color:#8a8f9e;font-weight:600;padding:8px 10px;border-bottom:1px solid #1c2436}
+ td{padding:8px 10px;border-bottom:1px solid #141a28;vertical-align:top}
+ td.n{text-align:right;font-variant-numeric:tabular-nums}
+ .vide{color:#8a8f9e;font-style:italic;padding:14px 0}
+ .scroll{overflow-x:auto}
+ .puce{display:inline-block;padding:2px 8px;border-radius:10px;font-size:.75rem;background:#1c2436}
+ .mort{background:#3a1d1d;color:#ff9b9b}
+ a{color:#5ad4ff}
+</style></head><body>
+
+<h1>Mesures SAMII</h1>
+<div class="sous">Communauté « ${echapper(tb.communaute)} ». Le dernier relevé de chaque publication, pas la somme des relevés.</div>
+
+<div class="grille">
+  <div class="tuile"><b>${nb(t.publications)}</b><span>publications</span></div>
+  <div class="tuile ${t.vues ? "" : "zero"}"><b>${nb(t.vues)}</b><span>vues</span></div>
+  <div class="tuile ${t.likes ? "" : "zero"}"><b>${nb(t.likes)}</b><span>likes</span></div>
+  <div class="tuile ${t.commentaires ? "" : "zero"}"><b>${nb(t.commentaires)}</b><span>commentaires</span></div>
+  <div class="tuile ${t.partages ? "" : "zero"}"><b>${nb(t.partages)}</b><span>partages</span></div>
+  <div class="tuile ${t.avecReaction ? "" : "zero"}"><b>${nb(t.avecReaction)}</b><span>ont eu une réaction</span></div>
+</div>
+
+<div class="bandeau" style="margin-top:16px">
+  <b>Comment ce chiffre est obtenu.</b>
+  ${nb(t.releves)} relevés en base pour ${nb(t.publications)} publications, soit
+  <b>${t.relevesParPublication}</b> relevés par publication : les chiffres d'un post bougent
+  pendant des jours, et chaque passage du collecteur écrit une ligne de plus.
+  Additionner la colonne compterait donc chaque like autant de fois qu'il a été relevé.
+  Cette page prend le <b>dernier relevé non vide de chaque métrique</b>, publication par publication.
+  ${t.jamaisMesurees
+    ? `<div style="margin-top:8px;color:#e0b341">⚠️ ${nb(t.jamaisMesurees)} publication(s) n'ont
+       <b>jamais</b> été mesurées : aucun collecteur ne sait lire leur plateforme. Leur silence
+       ne veut pas dire qu'elles n'ont rien fait — il veut dire qu'on ne sait pas.</div>`
+    : ""}
+</div>
+
+<h2>L'apprentissage</h2>
+<div class="bandeau ${boucle.boucleFermee ? "" : "alerte"}">
+  ${boucle.erreur ? `<div>Indisponible : ${echapper(boucle.erreur)}</div>` : `
+  <div><b>${nb(boucle.total)}</b> passages d'agents enregistrés.</div>
+  <div style="margin-top:8px">${boucle.parAgent.map((a) =>
+    `<span class="puce" style="margin-right:4px">${echapper(a.agent)} : ${nb(a.passages)}${
+      a.echecs ? " (" + nb(a.echecs) + " en échec)" : ""}</span>`).join("")}</div>
+  ${boucle.boucleFermee ? "" : `<div style="margin-top:10px;color:#e0b341">
+    ⚠️ <b>La boucle n'est pas fermée.</b>
+    ${boucle.muets.map((m) => `<span class="puce mort">${echapper(m.nom)} : ${nb(m.passages)} passage(s)</span>`).join(" ")}
+    <div style="margin-top:6px">Ces deux agents existent dans le code et <b>aucune tâche planifiée
+    ne les appelle</b>. SAMII publie et mesure, mais rien ne relit les mesures pour décider de la
+    suite. C'est la raison concrète pour laquelle il ne devient pas meilleur en publiant.</div>
+    <div style="margin-top:6px;color:#8a8f9e">À brancher quand il y aura du volume : avec
+    ${nb(t.likes)} like(s) sur ${nb(t.publications)} publications, un apprentissage conclurait
+    sur du bruit.</div></div>`}`}
+</div>
+
+<h2>Par plateforme</h2>
+<div class="scroll">
+${tb.parPlateforme.length ? `<table>
+<tr><th>Plateforme</th><th class="n">Publications</th><th class="n">Relevés</th><th class="n">Vues</th><th class="n">Likes</th><th class="n">Comm.</th><th class="n">Partages</th></tr>
+${tb.parPlateforme.map((p) => `<tr>
+  <td>${echapper(p.plateforme)}${p.releves ? "" : ` <span class="puce mort">jamais mesurée</span>`}</td>
+  <td class="n">${nb(p.publications)}</td><td class="n">${nb(p.releves)}</td>
+  <td class="n">${nb(p.vues)}</td><td class="n">${nb(p.likes)}</td>
+  <td class="n">${nb(p.commentaires)}</td><td class="n">${nb(p.partages)}</td></tr>`).join("")}
+</table>` : `<div class="vide">Aucune publication pour cette communauté.</div>`}
+</div>
+
+<h2>Ce qui a marché</h2>
+<div class="scroll">
+${tb.quiOntMarche.length ? `<table>
+<tr><th>Publication</th><th>Plateforme</th><th class="n">Vues</th><th class="n">Likes</th><th class="n">Comm.</th><th>Quand</th></tr>
+${tb.quiOntMarche.map((p) => `<tr>
+  <td>${echapper(p.titre || extrait(p.texte))}${p.externe_url
+      ? ` <a href="${echapper(p.externe_url)}" target="_blank" rel="noopener">voir</a>` : ""}</td>
+  <td>${echapper(p.plateforme)}</td>
+  <td class="n">${nb(p.vues)}</td><td class="n">${nb(p.likes)}</td><td class="n">${nb(p.commentaires)}</td>
+  <td>${p.created_at ? echapper(new Date(p.created_at).toLocaleDateString("fr-FR")) : "—"}</td></tr>`).join("")}
+</table>` : `<div class="vide">Aucune publication n'a encore reçu de like, de commentaire ou de partage.
+Sur ${nb(t.publications)} publications, c'est le fait le plus important de cette page.</div>`}
+</div>
+
+<h2>Toutes les publications</h2>
+<div class="scroll">
+${tb.publications.length ? `<table>
+<tr><th>Publication</th><th>Plateforme</th><th>Statut</th><th class="n">Relevés</th><th class="n">Vues</th><th class="n">Likes</th><th class="n">Comm.</th></tr>
+${tb.publications.map((p) => `<tr>
+  <td>${echapper(p.titre || extrait(p.texte))}</td>
+  <td>${echapper(p.plateforme)}</td>
+  <td>${echapper(p.statut || "—")}</td>
+  <td class="n">${p.releves ? nb(p.releves) : `<span class="puce mort">0</span>`}</td>
+  <td class="n">${p.vues === null || p.vues === undefined ? "—" : nb(p.vues)}</td>
+  <td class="n">${p.likes === null || p.likes === undefined ? "—" : nb(p.likes)}</td>
+  <td class="n">${p.commentaires === null || p.commentaires === undefined ? "—" : nb(p.commentaires)}</td></tr>`).join("")}
+</table>` : `<div class="vide">Rien à afficher.</div>`}
+</div>
+
+<p class="sous" style="margin-top:24px">Un tiret veut dire « jamais mesuré », et pas « zéro ».
+La différence compte : l'un est une absence d'outil, l'autre est un résultat.</p>
+
+</body></html>`);
+});
+
 module.exports = router;
