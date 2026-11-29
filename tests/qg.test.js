@@ -753,6 +753,27 @@ function marque(html) {
         "/client-qg": false, "/livraisons": false,
         "/youtube": false, "/autopost": false, "/inscription": false,
         "/test-telegram": false,
+        // ── LE PONT VERS LES AGENTS EXTÉRIEURS : À NOUS ──────────────────
+        //
+        // `false` pour les trois, et ce n'est pas de la prudence : publier
+        // une carte d'agent, c'est inscrire un assistant dans un réseau
+        // public où n'importe qui peut le lire, le mettre en cache et
+        // l'appeler. On ne fait pas ça à l'assistant de quelqu'un d'autre
+        // sans qu'elle l'ait demandé.
+        //
+        // Ils héritent de /api/v1, déjà fermé juste au-dessus : aucune ligne
+        // n'a été ajoutée à config/modules-qg.js. Vérifié sur l'application
+        // RÉELLE démarrée avec COMMUNAUTE_PAR_DEFAUT=coindudigital — les
+        // trois rendent 404 {"error":"Not found"}, et aucune réponse ne
+        // contient le mot SAMII.
+        //
+        // Le jour où Inès veut son propre agent dans ces réseaux, on ajoute
+        // le module à ses `qg.modules` et les trois s'ouvrent ensemble, avec
+        // SA marque dans la carte (services/carteAgent.js la lit depuis COM,
+        // jamais en dur).
+        "/.well-known/agent-card.json": false,
+        "/api/v1/a2a": false,
+        "/api/v1/mcp": false,
     };
     const source = fs.readFileSync(path.join(RACINE, "index.js"), "utf8");
     const montees = new Set([...source.matchAll(

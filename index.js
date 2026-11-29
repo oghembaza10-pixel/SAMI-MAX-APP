@@ -707,6 +707,34 @@ app.use("/messages", require("./routes/messages"));
 app.use("/stories",     require("./routes/stories"));
 app.use("/marketplace", require("./routes/marketplace"));
 app.use("/drivers",     require("./routes/drivers"));
+// ── LE PONT VERS LES AGENTS EXTÉRIEURS ───────────────────────────────────
+//
+// Jusqu'ici, personne ne pouvait appeler SAMII du dehors. L'API v1 juste en
+// dessous expose des DONNÉES ; ces deux routeurs exposent des COMPÉTENCES.
+//
+// MONTÉS AVANT /api/v1, ET CE N'EST PAS UN DÉTAIL DE STYLE. Mesuré dans les
+// deux ordres sur un vrai serveur :
+//
+//     avant  →  200
+//     après  →  401
+//
+// routes/api-v1.js fait `router.use(limiteur, express.json(…),
+// authentifier)`, et `authentifier` répond 401 SANS appeler next() quand
+// aucune clé n'est envoyée. Montés après, ils seraient injoignables — et ils
+// mourraient en réclamant une clé à un agent qui n'a aucune raison d'en
+// avoir une.
+//
+// LA CARTE EST ICI, APRÈS LA PORTE (ligne 510), et pas dans public/.
+// express.static est 242 lignes AVANT la porte : un fichier
+// public/.well-known/agent-card.json serait servi sans qu'elle le voie,
+// partirait donc aussi chez les partenaires, et serait le même pour toutes
+// les communautés — donc notre marque sur leur service. Mesuré : chez
+// coindudigital, la porte rend ce chemin FERMÉ. C'est le bon défaut, on
+// n'inscrit pas l'agent de quelqu'un d'autre dans un réseau extérieur sans
+// qu'elle l'ait demandé.
+app.get("/.well-known/agent-card.json", require("./routes/a2a").servirCarte);
+app.use("/api/v1/a2a", require("./routes/a2a"));
+app.use("/api/v1/mcp", require("./routes/mcp"));
 // API publique partenaires (n8n, Make, ERP...) : authentifiée par clé, pas
 // par session. Montée AVANT /api pour ne pas passer par apiLimiter (limité
 // par IP), qui pénaliserait tous les partenaires sortant d'une même IP —

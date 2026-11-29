@@ -245,6 +245,39 @@ for (const mauvaise of ["http://sans-tls.exemple", "/relatif", "pas-une-url", "f
 verifier(carteAgent.baseHttps("https://bon.exemple/") === "https://bon.exemple",
     "baseHttps doit retirer la barre oblique finale");
 
+// ── LA TOLÉRANCE LOCALE, ET SES LIMITES ─────────────────────────────────
+//
+// http:// est accepté pour la machine locale seulement, parce que sinon la
+// carte est INOUVRABLE en développement : mesuré en démarrant vraiment
+// l'application, GET /.well-known/agent-card.json rendait 503. Or AGENTS.md
+// demande d'ouvrir pour de vrai toute page qu'on touche. Même précédent que
+// services/db.js sur le TLS.
+//
+// Ce qui suit garde la BORNE de cette tolérance. Sans ces cas, « local »
+// pourrait s'élargir sans qu'on le voie — et un http:// vers un hôte
+// quelconque est précisément ce que la règle doit refuser.
+for (const local of ["http://127.0.0.1:10000", "http://localhost:3000", "http://localhost",
+    "http://127.0.0.1", "http://[::1]:8080"]) {
+    verifier(carteAgent.baseHttps(local) === local,
+        `baseHttps doit accepter l'adresse locale ${local} — sinon la carte est inouvrable en développement`);
+}
+
+for (const pasLocal of [
+    "http://autre.exemple",
+    "http://192.168.1.10",                  // réseau privé, mais pas cette machine
+    "http://127.0.0.1.attaquant.exemple",   // le motif doit être ancré
+    "http://localhost.attaquant.exemple",
+    "http://attaquant.exemple/127.0.0.1",
+    "http://localhost@attaquant.exemple",
+]) {
+    verifier(carteAgent.baseHttps(pasLocal) === null,
+        `baseHttps doit REFUSER ${pasLocal} : la tolérance ne vaut que pour la machine locale`);
+}
+
+// Et https reste accepté pour localhost comme pour le reste.
+verifier(carteAgent.baseHttps("https://localhost:10000") === "https://localhost:10000",
+    "https sur localhost doit rester accepté");
+
 // ══════════════════════════════════════════════════════════════════════════
 // E. UNE COMPÉTENCE SANS `executer` N'EST JAMAIS ANNONCÉE
 // ══════════════════════════════════════════════════════════════════════════

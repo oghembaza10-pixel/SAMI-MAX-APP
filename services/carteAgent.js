@@ -94,11 +94,38 @@ const CHAMPS_REQUIS_COMPETENCE = ["id", "name", "description", "tags"];
  * une carte invalide mise en cache par un annuaire est pire qu'une carte
  * absente — on ne sait pas qui l'a gardée, ni pour combien de temps.
  */
+// ── POURQUOI http:// EST TOLÉRÉ EN LOCAL, ET SEULEMENT EN LOCAL ─────────
+//
+// La règle est https, et elle vient de la spec : AgentInterface.url « must be
+// a valid absolute HTTPS URL in production ».
+//
+// Mais appliquée sans exception, elle rendait la carte INOUVRABLE en local.
+// Mesuré en démarrant vraiment l'application avec APP_URL=http://127.0.0.1 :
+//
+//     GET /.well-known/agent-card.json  →  503
+//     {"error":"Carte d'agent indisponible.","missing":["supportedInterfaces"]}
+//
+// Or AGENTS.md demande d'ouvrir pour de vrai toute page qu'on touche, parce
+// que trois bugs de ce dépôt n'étaient visibles qu'à l'écran. Une carte
+// qu'on ne peut pas ouvrir avant de la publier est une carte qu'on publie
+// sans l'avoir vue.
+//
+// C'est exactement le raisonnement de services/db.js sur le TLS : « Supabase
+// impose TLS ; un PostgreSQL local n'en a pas […] Sans cette distinction,
+// impossible de faire tourner quoi que ce soit hors production. » Même
+// précédent, même forme — et la tolérance est bornée à la machine locale, là
+// où aucun agent extérieur ne viendra lire la carte.
+//
+// Un http:// vers n'importe quel AUTRE hôte reste refusé : c'est là que la
+// règle protège quelque chose.
+const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
 function baseHttps(valeur) {
     const brut = String(valeur || "").trim().replace(/\/+$/, "");
     if (!brut) return null;
-    if (!/^https:\/\/[^/\s]+/i.test(brut)) return null;
-    return brut;
+    if (/^https:\/\/[^/\s]+/i.test(brut)) return brut;
+    if (LOCAL.test(brut)) return brut;
+    return null;
 }
 
 /** L'hôte seul, en minuscules, sans le port — pour comparer deux adresses. */
