@@ -351,6 +351,54 @@ async function conduireLeTour(req, res, onMorceau = null, onReprise = null) {
         let result = await conduire();
 
         // ══════════════════════════════════════════════════════════════════
+        // UNE PANNE TOTALE D'IA N'EST NI UNE RÉPONSE, NI UNE VENTE
+        // ══════════════════════════════════════════════════════════════════
+        //
+        // `brain/planner.js` pose `degrade: true` quand AUCUN moteur de la
+        // chaîne de secours n'a répondu. Il rend quand même une phrase —
+        // « SAMII réfléchit un peu plus longtemps que prévu, réessaie dans
+        // une minute » — parce qu'une phrase honnête vaut mieux qu'une page
+        // d'erreur pour la personne qui lit.
+        //
+        // MAIS CETTE PHRASE EST UN `reply` COMME UN AUTRE POUR CE CODE. Et
+        // trois choses en découlaient, mesurées dans ce fichier :
+        //
+        //   1. `if (surCredits && result.reply)` facturait le tour. Le
+        //      commentaire juste au-dessus du débit promet pourtant « on ne
+        //      facture QUE si SAMII a réellement répondu […] facturer une
+        //      panne qui est chez nous est le plus court chemin pour qu'une
+        //      personne ne recharge jamais plus ». La promesse était écrite ;
+        //      le test ne pouvait pas la tenir.
+        //   2. `samiiMemoire.enregistrerTour(…, result.reply, …)` écrivait la
+        //      phrase d'attente dans la conversation comme étant la réponse
+        //      de SAMII — et `memoireUtilisateur` en tirait des « faits »
+        //      sur le marchand.
+        //   3. `niveauAuto.doitMonter({ reponse: result.reply })` pouvait
+        //      lire cette phrase comme un aveu d'insuffisance et relancer un
+        //      SECOND appel — vers la même chaîne morte.
+        //
+        // `panne` est donc calculée ici, avant tout le reste, et les trois
+        // gardes ci-dessous la lisent. On ne change pas la phrase affichée :
+        // on cesse de la prendre pour une réponse.
+        const panne = result?.degrade === true;
+        if (panne) {
+            // La vraie raison va au journal, pas à l'écran. C'est là que
+            // SAMII ira la lire quand on lui demandera ce qui s'est passé —
+            // et c'est le défaut d'origine qui a fait naître ce drapeau : le
+            // journal accusait le modèle d'avoir mal écrit alors qu'aucun
+            // fournisseur n'avait répondu.
+            console.error(`❌ chat : aucun moteur n'a répondu — ${result.motifPanne || "cause inconnue"}`);
+            try {
+                require("../services/journalService").log({
+                    action: "chat.panne_ia",
+                    details: `aucun moteur n'a répondu : ${result.motifPanne || "cause inconnue"}`,
+                    workspaceId: req.session?.workspaceId || null,
+                    userId: req.session?.userId || null,
+                });
+            } catch { /* le journal ne doit jamais aggraver une panne */ }
+        }
+
+        // ══════════════════════════════════════════════════════════════════
         // L'ESCALADE — SAMII MONTE D'UN CRAN, UNE FOIS, ET LE DIT
         // ══════════════════════════════════════════════════════════════════
         //
@@ -392,7 +440,10 @@ async function conduireLeTour(req, res, onMorceau = null, onReprise = null) {
         // suivi de la bonne réponse, et croirait SAMII en train de se
         // contredire.
         let escalade = null;
-        if (niveauAuto.doitMonter({ choix: choixNiveau, reponse: result?.reply, palier })) {
+        // `!panne` : monter d'un cran relance un appel vers la MÊME chaîne de
+        // secours, celle qui vient de ne rien rendre. On paierait un second
+        // échec pour arriver à la même phrase.
+        if (!panne && niveauAuto.doitMonter({ choix: choixNiveau, reponse: result?.reply, palier })) {
             const monte = NIVEAUX.monter(choixNiveau.niveau, palier);
             escalade = { de: choixNiveau.niveau, vers: monte.id };
             console.log(`⬆️  Escalade ${escalade.de} → ${escalade.vers} (aveu d'insuffisance)`);
@@ -403,7 +454,13 @@ async function conduireLeTour(req, res, onMorceau = null, onReprise = null) {
         }
 
         let messageId = null;
-        if (userId) {
+        // `!panne` : la phrase d'attente ne doit pas entrer dans la
+        // conversation comme étant la réponse de SAMII. Elle y resterait, et
+        // `memoireUtilisateur` en tirerait des « faits » sur le marchand à
+        // partir d'un tour où personne n'a parlé. La QUESTION du marchand
+        // n'est pas perdue pour autant : il la voit à l'écran, et il la
+        // reposera — ce que la phrase l'invite justement à faire.
+        if (userId && !panne) {
             messageId = await samiiMemoire.enregistrerTour(userId, pieceLabel + goal, result.reply, "web", projetId, tourId);
             if (projetId) await projetsService.toucher(projetId);
             // Fire-and-forget : n'attend jamais la réponse, ne casse jamais
@@ -429,7 +486,10 @@ async function conduireLeTour(req, res, onMorceau = null, onReprise = null) {
         // comptés, et ce qui ne fait que LIRE ses propres données reste
         // compris dans le message (voir config/credits.js).
         let credits = null;
-        if (surCredits && result.reply) {
+        // `!panne` est ce qui rend tenable la promesse écrite juste au-dessus.
+        // `result.reply` seul ne pouvait pas : la phrase d'attente d'une panne
+        // totale EST un `reply`.
+        if (surCredits && result.reply && !panne) {
             const debit = await creditsSamii.debiterTour(userId, {
                 actes: result.actes || [],
                 ref: messageId ? `msg:${messageId}` : null,
@@ -470,6 +530,17 @@ async function conduireLeTour(req, res, onMorceau = null, onReprise = null) {
         // bon moment — `borne` dit précisément quand le plafond a mordu.
         return { charge: {
             ...result, messageId, surCredits, credits,
+            // ── LE MOTIF DE LA PANNE NE PART PAS ────────────────────────
+            //
+            // `...result` ci-dessus emporte tout le bilan du planner, et
+            // `motifPanne` peut contenir le message d'une exception — un nom
+            // de table, une URL interne, le texte d'un fournisseur. Même
+            // raison que pour `actes` juste en dessous : un champ qu'on
+            // n'envoie pas est un champ qu'on n'aura pas à retirer en
+            // urgence. `degrade`, lui, part : c'est un booléen, et la page
+            // en a besoin pour cesser d'afficher une panne comme une
+            // réponse. Le motif, il est au journal.
+            motifPanne: undefined,
             resultats: resultatsDuTour,
             // ── `actes` REPART SANS SES DONNÉES ─────────────────────────
             //

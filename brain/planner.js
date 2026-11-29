@@ -1045,6 +1045,20 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
             // Qui a répondu, et avec quelles capacités. Posé AVANT toute
             // branche : un tour servi par un relais privé de ses outils doit
             // se voir, qu'il finisse en texte ou en appel d'outil.
+            //
+            // ⚠️ CE QUE CE RELEVÉ NE COUVRE PAS, ET IL FAUT LE SAVOIR.
+            //
+            // Il lit le PREMIER appel — celui qui traverse la chaîne de
+            // secours et peut rendre `degrade`. Le SECOND, quand un outil a
+            // été appelé (`chatWithFunctionResult`), rend une CHAÎNE NUE :
+            // ses cinq points de retour servent du texte, jamais un objet,
+            // donc une panne à ce moment-là reste invisible ici.
+            //
+            // Ce n'est pas le même tort : l'outil, lui, a bien tourné — la
+            // commande est enregistrée, le rendez-vous est posé. Facturer ce
+            // tour-là n'est pas facturer une panne. Le jour où on voudra
+            // aussi le couvrir, c'est la signature de `chatWithFunctionResult`
+            // qu'il faudra changer, pas ce relevé.
             if (bilan) Object.assign(bilan, this.__bilan(result));
 
             if (result.type === "function_call") {
@@ -1099,6 +1113,10 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
 
         } catch (err) {
             console.error("❌ Planner.ask :", err.message);
+            // Même raisonnement que `degrade` : cette phrase est un `reply`
+            // comme un autre pour l'appelant, donc le tour serait facturé et
+            // écrit en mémoire alors que rien n'a été répondu. On le dit.
+            if (bilan) Object.assign(bilan, { degrade: true, motifPanne: err.message });
             return "SAMII est momentanément indisponible. Réessaie dans quelques instants.";
         }
     }
@@ -1158,6 +1176,10 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
             return result.text;
         } catch (err) {
             console.error("❌ Planner.askFlux :", err.message);
+            // Même garde qu'au chemin d'un bloc : les deux transports doivent
+            // rendre le même bilan, sinon la même panne se facture sur un
+            // écran et pas sur l'autre.
+            if (bilan) Object.assign(bilan, { degrade: true, motifPanne: err.message });
             return "SAMII est momentanément indisponible. Réessaie dans quelques instants.";
         }
     }
@@ -1181,6 +1203,32 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
             // `chatViaOpenAiCompatible` : le relais en est averti, et ne doit
             // plus prétendre avoir agi.
             sansOutils: result?.sansOutils === true,
+            // ── AUCUN MOTEUR N'A RÉPONDU ─────────────────────────────────
+            //
+            // `geminiService.sansReponse()` pose `degrade: true` quand TOUTE
+            // la chaîne de secours a échoué, et rend quand même une phrase
+            // d'attente — « SAMII réfléchit un peu plus longtemps que prévu ».
+            // Son commentaire le dit : la phrase est pour l'humain, le
+            // drapeau est pour la machine.
+            //
+            // Le drapeau mourait ici. Mesuré : `grep degrade` sur brain/,
+            // aiguilleur.js et cerveau*.js rendait ZÉRO. Donc routes/api.js
+            // recevait une phrase d'attente indiscernable d'une vraie
+            // réponse — et la traitait comme telle : mémoire écrite, crédits
+            // débités. Le commentaire du débit promet pourtant « on ne
+            // facture QUE si SAMII a réellement répondu » ; le test
+            // `result.reply` ne pouvait pas tenir cette promesse, puisque la
+            // phrase d'attente EST un `reply`.
+            //
+            // Ce champ la rend tenable. Il passe par `bilan` et pas par
+            // `actes` pour la raison écrite plus haut : `actes` est ce qui se
+            // facture, et une panne n'est pas un acte.
+            degrade: result?.degrade === true,
+            // ⚠️ LE MOTIF NE DOIT PAS PARTIR AU NAVIGATEUR. La charge de
+            // routes/api.js fait `...result`, donc tout ce qu'on met ici
+            // part. Le motif peut contenir le message d'une exception ; il
+            // est retiré explicitement là-bas, et va au journal.
+            motifPanne: result?.degrade === true ? (result.motif || "cause inconnue") : null,
         };
     }
 
