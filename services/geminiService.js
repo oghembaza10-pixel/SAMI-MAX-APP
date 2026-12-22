@@ -240,8 +240,96 @@ async function lireCorpsDErreur(err) {
 // seconde fonction de rotation à côté. Deux rotations en parallèle finiraient
 // par diverger, et le jour où elles divergent, c'est la moitié des clés qui
 // cesse d'être essayée sans que rien ne le dise.
+// ── LE MARCHAND N'ATTEND PAS CINQ MINUTES ────────────────────────────────
+//
+// L'INTENTION ÉTAIT DÉJÀ ÉCRITE, TROIS FOIS. Chacun des trois relais porte
+// le même commentaire au-dessus de son délai : « un relais muet ne doit pas
+// suspendre la requête du marchand — il doit échouer vite pour laisser sa
+// chance au relais suivant ». 60 s n'est pas « échouer vite », et quatre
+// 60 s à la file encore moins.
+//
+// CE QUI A ÉTÉ MESURÉ, EN INSTRUMENTANT LA VRAIE CHAÎNE. Chaque appel
+// remplacé par un refus qui note le délai qu'il aurait consommé :
+//
+//     chat()      →  4 appels  →  240 s  (4,0 min)
+//     chatFlux()  →  5 appels  →  300 s  (5,0 min)
+//
+// chatFlux en fait CINQ parce que son repli rappelle chat(), qui refait
+// toute la chaîne — et chatFlux est le chemin du chat du QG, donc c'est
+// 300 s que voyait le marchand, pas 240.
+//
+// Et il n'y avait AUCUNE borne globale : ni Promise.race, ni échéance, ni
+// budget. Mesuré : zéro occurrence dans geminiService.js, brain/planner.js
+// et routes/api.js.
+//
+// LE BUDGET EST UNE ÉCHÉANCE, PAS UN COMPTE D'ESSAIS. Posée une fois au
+// début du tour et transmise partout, parce qu'un compte d'essais ne dit
+// rien du temps : quatre échecs instantanés ne coûtent rien, un seul appel
+// pendu coûte tout.
+//
+// DEUX RÈGLES, ET LA SECONDE EST LA PLUS IMPORTANTE :
+//
+//   1. Chaque appel reçoit le temps qui RESTE, jamais plus que les 60 s
+//      d'origine.
+//   2. On n'OUVRE JAMAIS un nouveau fournisseur une fois le budget épuisé.
+//
+// La seconde est celle qui tient la promesse : couper un appel en cours
+// peut tuer une réponse qui allait arriver, mais commencer un cinquième
+// appel après 10 s d'échecs ne sert personne.
+//
+// ⚠️ CE QUE CE CHIFFRE COÛTE, ET C'EST UNE DÉCISION DU PROPRIÉTAIRE.
+//
+// À 10 s, un tour qui avait légitimement besoin de 12 s est coupé et compté
+// comme une panne — le marchand lit « réessaie » pour une question qui
+// allait aboutir. Le commentaire du délai de 60 s, plus bas, dit l'autre
+// côté : « c'est le temps qu'un tour avec outils peut légitimement prendre,
+// et on ne coupe pas une réponse qui allait arriver ». Les deux sont vrais ;
+// 10 s est l'arbitrage choisi, et il tient en UNE ligne à changer.
+//
+// `let` et non `const` POUR LES TESTS SEULEMENT (voir `__test_reglerBudget`
+// tout en bas) : sans ça, éprouver la borne coûterait 10 s d'attente réelle
+// par cas, et un test lent finit par ne plus être lancé. La valeur n'est
+// jamais changée en production — rien d'autre que les tests n'appelle ce
+// réglage, et chaque suite tourne dans son propre processus.
+let BUDGET_TOUR_MS = 10000;
+
+// Rend le temps restant, ou `null` quand aucune échéance n'a été posée —
+// `null` et `0` ne veulent pas dire la même chose : `null` = « pas de
+// budget sur ce chemin », `0` = « budget épuisé, n'ouvre plus rien ».
+function tempsRestant(echeance) {
+    return echeance ? Math.max(0, echeance - Date.now()) : null;
+}
+
+// Le délai d'UN appel : le temps qui reste, plafonné aux 60 s d'origine, et
+// jamais sous 1 s — un délai de 3 ms ferait échouer un appel qui n'a même
+// pas eu le temps d'ouvrir sa connexion, et ferait accuser le fournisseur.
+function delaiDeLAppel(echeance) {
+    const reste = tempsRestant(echeance);
+    return reste === null ? 60000 : Math.max(1000, Math.min(60000, reste));
+}
+
 async function postWithRotation(body, options = {}) {
     const flux = options.flux === true;
+    // ── BUDGET DÉJÀ ÉPUISÉ : ON N'OUVRE RIEN DU TOUT ────────────────────
+    //
+    // Même règle que pour les relais, et elle a été trouvée en MESURANT.
+    // Première version du budget : chatFlux brûlait ses 10 s, puis son repli
+    // appelait `chat()`, qui ouvrait un appel de plus — le plancher de 1 s
+    // de `delaiDeLAppel`. Mesuré sur l'horloge murale : 11,1 s au lieu de
+    // 10. Le plancher est bon (un délai de 3 ms ferait accuser le
+    // fournisseur d'un échec qui vient de nous), mais il ne doit pas servir
+    // à ouvrir une connexion que le budget interdit déjà.
+    //
+    // Sans échéance (`null`), rien ne change : les chemins qui n'en passent
+    // pas gardent leurs 60 s.
+    const resteAvant = tempsRestant(options.echeance);
+    if (resteAvant !== null && resteAvant <= 0) {
+        const trop = new Error("budget de temps du tour dépassé — aucun appel ouvert");
+        // Aucune clé n'a été essayée : c'est exactement ce que ce drapeau
+        // veut dire, et il évite le sommeil de 5 s du réessai de quota.
+        trop.__aucuneCleEssayee = true;
+        throw trop;
+    }
     let lastErr;
     let ignorees = 0;
     for (let n = 0; n < KEYS.length; n++) {
@@ -269,9 +357,16 @@ async function postWithRotation(body, options = {}) {
             // pour un humain, mais c'est le temps qu'un tour avec outils
             // peut légitimement prendre, et on ne coupe pas une réponse
             // qui allait arriver.
+            //
+            // ── ET PAS PLUS QUE CE QUI RESTE AU TOUR ────────────────────
+            //
+            // `options.echeance` est l'échéance du tour entier (voir
+            // BUDGET_TOUR_MS). Sans elle on garde les 60 s : les chemins qui
+            // ne la passent pas encore ne doivent pas changer de
+            // comportement sans qu'on l'ait décidé.
             const reponse = await axios.post(urlFor(flux, options.modele), body, {
                 headers: entetesAvec(KEYS[i]),
-                timeout: 60000,
+                timeout: delaiDeLAppel(options.echeance),
                 ...(flux ? { responseType: "stream" } : {}),
             });
             // Celle-ci a répondu : c'est par elle qu'on commencera la
@@ -410,13 +505,17 @@ const OPENROUTER_URL   = "https://openrouter.ai/api/v1/chat/completions";
 // AUJOURD'HUI. Voir `modeleVivant()`.
 const OPENROUTER_MODELES = "https://openrouter.ai/api/v1/models";
 
-async function postOpenRouter(body) {
+async function postOpenRouter(body, delaiMs = 60000) {
     if (!CONFIG.OPENROUTER?.API_KEY) throw new Error("Clé OpenRouter absente (relais indisponible).");
     return await axios.post(OPENROUTER_URL, body, {
         // Même raison que pour Gemini : sans délai, `axios` attend sans fin.
         // Un relais muet ne doit pas suspendre la requête du marchand — il
         // doit échouer vite pour laisser sa chance au relais suivant.
-        timeout: 60000,
+        //
+        // `delaiMs` est ce qui rend enfin VRAIE la phrase ci-dessus : c'est
+        // le temps qui reste au tour (BUDGET_TOUR_MS), pas une constante.
+        // 60 s reste le défaut pour les appelants qui ne le passent pas.
+        timeout: delaiMs,
         headers: {
             "Authorization": `Bearer ${CONFIG.OPENROUTER.API_KEY}`,
             "Content-Type": "application/json",
@@ -431,13 +530,15 @@ async function postOpenRouter(body) {
 const GROQ_URL     = "https://api.groq.com/openai/v1/chat/completions";
 const GROQ_MODELES = "https://api.groq.com/openai/v1/models";
 
-async function postGroq(body) {
+async function postGroq(body, delaiMs = 60000) {
     if (!CONFIG.GROQ?.API_KEY) throw new Error("Clé Groq absente (relais indisponible).");
     return await axios.post(GROQ_URL, body, {
         // Même raison que pour Gemini : sans délai, `axios` attend sans fin.
         // Un relais muet ne doit pas suspendre la requête du marchand — il
         // doit échouer vite pour laisser sa chance au relais suivant.
-        timeout: 60000,
+        //
+        // Voir postOpenRouter : `delaiMs` est le temps qui reste au tour.
+        timeout: delaiMs,
         headers: {
             "Authorization": `Bearer ${CONFIG.GROQ.API_KEY}`,
             "Content-Type": "application/json",
@@ -453,13 +554,15 @@ async function postGroq(body) {
 const DEEPSEEK_URL     = "https://api.deepseek.com/chat/completions";
 const DEEPSEEK_MODELES = "https://api.deepseek.com/models";
 
-async function postDeepSeek(body) {
+async function postDeepSeek(body, delaiMs = 60000) {
     if (!CONFIG.DEEPSEEK?.API_KEY) throw new Error("Clé DeepSeek absente (relais indisponible).");
     return await axios.post(DEEPSEEK_URL, body, {
         // Même raison que pour Gemini : sans délai, `axios` attend sans fin.
         // Un relais muet ne doit pas suspendre la requête du marchand — il
         // doit échouer vite pour laisser sa chance au relais suivant.
-        timeout: 60000,
+        //
+        // Voir postOpenRouter : `delaiMs` est le temps qui reste au tour.
+        timeout: delaiMs,
         headers: {
             "Authorization": `Bearer ${CONFIG.DEEPSEEK.API_KEY}`,
             "Content-Type": "application/json",
@@ -496,7 +599,7 @@ function toOpenAiTools(geminiTools) {
 // Logique partagée entre les relais Groq et OpenRouter : les deux exposent
 // une API compatible format OpenAI (chat completions + tool_calls), seuls
 // le endpoint/modèle/nom de provider changent.
-async function chatViaOpenAiCompatible({ provider, model, poster, message, context = {}, useTools = false, history = [] }) {
+async function chatViaOpenAiCompatible({ provider, model, poster, message, context = {}, useTools = false, history = [], echeance = null }) {
     const prompt = await SAMII_PROMPT(message, context);
     const messages = [
         ...history.map(h => ({ role: h.role === "model" ? "assistant" : "user", content: h.message })),
@@ -576,7 +679,10 @@ async function chatViaOpenAiCompatible({ provider, model, poster, message, conte
         });
     }
 
-    const response = await poster(body);
+    // Le relais n'a droit qu'au temps qui reste au tour : c'est ce qui
+    // empêche trois relais de 60 s de s'additionner derrière un Gemini qui
+    // vient déjà d'épuiser le budget.
+    const response = await poster(body, delaiDeLAppel(echeance));
     // Les relais parlent le dialecte OpenAI (`usage.prompt_tokens`), Gemini
     // le sien. Deux lectures, un seul compteur : sans ça, une bascule sur
     // Groq ferait disparaître le tour des comptes — alors qu'un tour servi
@@ -1318,12 +1424,24 @@ function relaisDuTour({ context = {}, useTools = false, flux = false, recherche 
 // puis le remplacer par « je consulte ton agenda… » donnerait l'impression
 // que SAMII se contredit.
 async function chatFlux({ message, context = {}, useTools = false, history = [] }, onMorceau, onReprise) {
+    // ── UNE SEULE ÉCHÉANCE POUR LES DEUX ÉTAGES ──────────────────────────
+    //
+    // Ce chemin en fait CINQ appels, pas quatre : son flux Gemini, puis son
+    // repli rappelle `chat()` qui refait toute la chaîne. Mesuré en
+    // instrumentant la vraie chaîne : 300 s, contre 240 s pour `chat()`
+    // seul. Et c'est CE chemin que le chat du QG emprunte.
+    //
+    // L'échéance est donc posée ICI et transmise à `chat()` plus bas. La
+    // poser dans `chat()` seulement aurait rendu au repli un budget neuf,
+    // et les deux étages se seraient additionnés — exactement le défaut
+    // qu'on répare.
+    const fin = Date.now() + BUDGET_TOUR_MS;
     try {
         const body = await corpsDeChat({ message, context, useTools, history });
         // Le modèle vient de l'aiguilleur, plus d'une constante. Un niveau
         // Maître et un niveau Rapide ne tournent plus forcément sur la même
         // machine — c'est ce que config/niveaux.js demandait depuis le début.
-        const reponse = await postWithRotation(body, { flux: true, modele: moteurDuTour(context).modele });
+        const reponse = await postWithRotation(body, { flux: true, modele: moteurDuTour(context).modele, echeance: fin });
 
         let texte = "";
         let appelOutil = null;
@@ -1426,7 +1544,9 @@ async function chatFlux({ message, context = {}, useTools = false, history = [] 
         // rend la réponse d'un coup plutôt que rien du tout — et on n'a
         // toujours pas dépensé deux appels réussis : le premier a échoué.
         console.error("❌ chatFlux / Gemini :", err.response?.data?.error?.message || err.message);
-        const secours = await chat({ message, context, useTools, history });
+        // `fin` est transmise : le repli hérite du temps qui RESTE, il ne
+        // repart pas avec un budget neuf.
+        const secours = await chat({ message, context, useTools, history }, 0, fin);
         if (secours?.type === "text" && secours.text && typeof onMorceau === "function") {
             onMorceau(secours.text);
         }
@@ -1434,13 +1554,21 @@ async function chatFlux({ message, context = {}, useTools = false, history = [] 
     }
 }
 
-async function chat({ message, context = {}, useTools = false, history = [] }, retryCount = 0) {
+async function chat({ message, context = {}, useTools = false, history = [] }, retryCount = 0, echeance = null) {
+    // ── L'ÉCHÉANCE DU TOUR, POSÉE UNE SEULE FOIS ─────────────────────────
+    //
+    // Elle naît au PREMIER appel et se transmet : aux réessais de quota plus
+    // bas, et depuis chatFlux quand son flux a échoué. Sans cette
+    // transmission, chaque récursion repartirait avec un budget neuf — et
+    // `chat()` se rappelle lui-même jusqu'à deux fois sur un quota, donc le
+    // budget aurait valu le triple sans que personne le voie.
+    const fin = echeance || (Date.now() + BUDGET_TOUR_MS);
     try {
         // Le corps est construit par corpsDeChat : la MÊME chose que la
         // version en flux, outils et profondeur compris. Deux constructions
         // séparées auraient fini par ne plus envoyer la même requête.
         const body = await corpsDeChat({ message, context, useTools, history });
-        const response = await postWithRotation(body, { modele: moteurDuTour(context).modele });
+        const response = await postWithRotation(body, { modele: moteurDuTour(context).modele, echeance: fin });
         const candidate = response.data.candidates?.[0];
         const parts = candidate?.content?.parts || [];
         const functionCallPart = parts.find(p => p.functionCall);
@@ -1486,11 +1614,23 @@ async function chat({ message, context = {}, useTools = false, history = [] }, r
         // à chaque message, sur les deux chemins (bloc et flux). C'est le
         // marchand qui payait ces dix secondes, pas nous.
         const rienAReessayer = err.__aucuneCleEssayee === true;
-        if ((isQuotaError || estSurcharge) && !rienAReessayer && retryCount < 2) {
-            const delai = estSurcharge ? 2000 * (retryCount + 1) : 5000;
-            console.warn(`⏳ Gemini ${estSurcharge ? "surchargé" : "quota atteint"}, nouvel essai dans ${delai / 1000}s...`);
-            await new Promise(resolve => setTimeout(resolve, delai));
-            return chat({ message, context, useTools, history }, retryCount + 1);
+        const delaiReessai = estSurcharge ? 2000 * (retryCount + 1) : 5000;
+        // ── DORMIR COÛTE DU BUDGET, ET ÇA A ÉTÉ MESURÉ ──────────────────
+        //
+        // Sur un vrai 429, ce chemin dort 5 s AVANT d'avoir essayé quoi que
+        // ce soit d'autre. Mesuré en rejouant la chaîne avec des 429 :
+        // 5,08 s de sommeil réel, puis les quatre fournisseurs.
+        //
+        // Un sommeil qui mange tout le budget laisse le tour sans le temps
+        // d'un seul appel : on aurait attendu, puis rendu la phrase de
+        // panne, sans jamais rien demander à personne. On ne dort donc que
+        // s'il restera de quoi appeler après (1 s au moins).
+        const dormirTientDansLeBudget = tempsRestant(fin) > delaiReessai + 1000;
+        if ((isQuotaError || estSurcharge) && !rienAReessayer && retryCount < 2 && dormirTientDansLeBudget) {
+            console.warn(`⏳ Gemini ${estSurcharge ? "surchargé" : "quota atteint"}, nouvel essai dans ${delaiReessai / 1000}s...`);
+            await new Promise(resolve => setTimeout(resolve, delaiReessai));
+            // `fin` repart avec : voir le commentaire de l'échéance en haut.
+            return chat({ message, context, useTools, history }, retryCount + 1, fin);
         }
         console.error("❌ Gemini :", err.response?.data || err.message);
         // Gemini est en panne ou toutes les clés sont en quota épuisé — on
@@ -1518,10 +1658,29 @@ async function chat({ message, context = {}, useTools = false, history = [] }, r
 
         const echecs = [`gemini: ${err.message}`];
         for (const relais of retenus) {
+            // ── ON N'OUVRE PAS UN FOURNISSEUR DE PLUS QUAND LE TEMPS EST
+            //    DÉJÀ DÉPASSÉ ────────────────────────────────────────────
+            //
+            // C'est LA règle du budget, celle qui tient la promesse écrite
+            // au-dessus de chaque relais. Couper un appel en cours peut tuer
+            // une réponse qui arrivait ; en COMMENCER un nouveau alors que
+            // le marchand attend déjà depuis tout le budget ne sert
+            // personne — il paie l'attente et reçoit la même phrase.
+            //
+            // On le DIT dans `echecs` plutôt que de sortir en silence : le
+            // motif part au journal (routes/api.js, `chat.panne_ia`), et
+            // « budget de temps dépassé » n'accuse personne à tort, alors
+            // qu'une liste qui s'arrête sans rien dire ferait croire que
+            // les relais restants ont été essayés et ont refusé.
+            if (tempsRestant(fin) <= 0) {
+                echecs.push(`${relais.nom}: non essayé — budget de temps du tour dépassé`);
+                console.warn(`⏱️  Relais ${relais.nom} non essayé : budget du tour dépassé`);
+                continue;
+            }
             console.warn(`🔀 Relais ${relais.nom} (Gemini indisponible)...`);
             const essai = await essayerRelais(relais, (model) => chatViaOpenAiCompatible({
                 provider: relais.nom, model, poster: relais.poster,
-                message, context, useTools, history,
+                message, context, useTools, history, echeance: fin,
             }));
             if (essai.ok) return essai.reponse;
             direLEchec(relais.nom, essai.famille, essai.message, essai.remplaceAussiEchoue);
@@ -2361,6 +2520,15 @@ module.exports = {
     // La classification d'un échec de relais décide s'il faut basculer,
     // redemander un modèle, ou réveiller un humain. La vérifier en relisant
     // le fichier ne prouverait rien — il faut pouvoir l'appeler.
+    // Le budget de temps d'un tour (BUDGET_TOUR_MS). Lu pour que le test
+    // asserte la RÈGLE — « on n'ouvre pas un fournisseur de plus une fois le
+    // budget dépassé » — et pas un chiffre recopié qui se tairait le jour où
+    // quelqu'un change la constante sans toucher au test.
+    __test_budget: () => BUDGET_TOUR_MS,
+    // Réglable POUR LES TESTS SEULEMENT : éprouver la borne au vrai budget
+    // coûterait 10 s d'attente réelle par cas. Rien en production n'appelle
+    // ceci, et chaque suite tourne dans son propre processus.
+    __test_reglerBudget: (ms) => { BUDGET_TOUR_MS = ms; },
     __test_classerEchec: classerEchec,
     __test_slugSuggere: slugSuggere,
     __test_buildToolsPayload: buildToolsPayload,

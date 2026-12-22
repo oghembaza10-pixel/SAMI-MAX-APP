@@ -166,7 +166,24 @@ const code = source
         `${sortants.length} appels sortants repérés au lieu de 4 — l'instrument ne les voit plus tous`);
     for (const a of sortants) {
         const qui = (a.match(/GROQ_URL|OPENROUTER_URL|DEEPSEEK_URL|urlFor/) || ["?"])[0];
-        verifier(/timeout:\s*\d+/.test(a),
+        // ── POURQUOI CETTE RÈGLE A CHANGÉ, ET CE QU'ELLE GARDE TOUJOURS ──
+        //
+        // Elle exigeait `timeout: <nombre>`. Les quatre appels portaient
+        // alors chacun `timeout: 60000` en dur — et c'était précisément le
+        // défaut : quatre délais de 60 s qui s'additionnent, jusqu'à 300 s
+        // d'attente sur le chemin du QG (mesuré en instrumentant la vraie
+        // chaîne). Le délai vient désormais du budget du tour
+        // (`BUDGET_TOUR_MS`), donc ce n'est plus un littéral.
+        //
+        // L'INTENTION NE CHANGE PAS : aucun appel sortant ne doit pouvoir
+        // rester suspendu sans fin. Ce qui change, c'est la FORME acceptée.
+        // Un `timeout:` absent fait toujours crier cette ligne.
+        //
+        // Et comme AGENTS.md le dit — « un test qui lit la source crie à
+        // tort, puis se tait quand ça compte » — la vraie garde est juste
+        // en dessous : elle APPELLE le service et regarde ce qui part sur le
+        // réseau. Celle-ci ne reste que pour nommer le site fautif.
+        verifier(/timeout:\s*(\d+|delaiDeLAppel\(|delaiMs\b)/.test(a),
             `l'appel vers ${qui} n'a aucun délai maximum : il peut rester suspendu sans fin`);
     }
 }
