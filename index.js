@@ -730,6 +730,21 @@ app.use("/marketplace", require("./routes/marketplace"));
 // bord d'un montage. Le registre de qg.test.js le dit aussi, et c'est lui
 // qui refuserait un oubli.
 app.use("/vendre",      require("./routes/vendre"));
+// ── OG MARKETPLACE : L'ACCUEIL, LES CATÉGORIES, LA FICHE ─────────────────
+//
+// /marketplace est une page unique : un catalogue trié par date avec des
+// filtres. On y arrive et on ne sait pas où aller. Celui-ci donne les trois
+// chemins qu'on attend d'une place de marché — chercher, parcourir par
+// catégorie, ouvrir une annonce — et le bouton « Vendre » en permanence.
+//
+// SOUS /og AUJOURD'HUI, À LA RACINE DEMAIN. Le jour où OG Marketplace a son
+// domaine, ces pages vivront sur "/". Il n'y aura rien à réécrire : les
+// liens internes passent tous par `lien()`, qui lit le préfixe de montage.
+// C'est la seule chose à changer, et elle est à un endroit.
+//
+// Fermée chez une partenaire par le même mécanisme que /vendre : le chemin
+// n'est déclaré dans les `chemins` d'aucun module.
+app.use("/og",          require("./routes/og"));
 app.use("/drivers",     require("./routes/drivers"));
 // ── LE PONT VERS LES AGENTS EXTÉRIEURS ───────────────────────────────────
 //

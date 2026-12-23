@@ -750,6 +750,11 @@ function marque(html) {
         // ajoute /vendre aux `chemins` de son module marketplace, et cette
         // ligne passe à true — ensemble, pas l'une sans l'autre.
         "/vendre": false,
+        // L'accueil d'OG Marketplace. Même raison que /vendre : c'est notre
+        // place de marché, sous notre marque, avec notre commission au bout.
+        // Elle s'ouvrira chez elle le jour où elle le demandera, et ce sera
+        // alors SA marque que la page portera.
+        "/og": false,
         "/hub": false, "/academy": false, "/arsenal": false,
         // Ouverte pour Inès : « on va relâcher la Marketplace ».
         "/marketplace": true,
