@@ -133,8 +133,14 @@ function etatLabel(ligne) {
 // commentaire CSS ou JS à l'intérieur ferme le gabarit, et Node signale
 // l'erreur des centaines de lignes plus loin. Le piège a coûté huit fois
 // dans ce dépôt.
-function page({ req, titre, corps, recherche = "" }) {
+//
+// `accueil` est passé explicitement plutôt que déduit de `req` : l'espace
+// vendeur est un autre routeur, monté ailleurs, et son en-tête doit quand
+// même ramener à l'accueil d'OG Marketplace. Un gabarit qui devine son
+// propre lien de retour se trompe dès qu'on le réutilise.
+function page({ req, titre, corps, recherche = "", accueil = null }) {
     const marque = echapper(MARKETPLACE_NAME);
+    const versAccueil = accueil || lien(req);
     return `<!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -256,11 +262,12 @@ textarea {
 
 <header class="bandeau">
   <div class="bandeau-dedans">
-    <a class="logo" href="${lien(req)}">OG <span>Marketplace</span></a>
-    <form class="chercher" method="get" action="${lien(req)}">
+    <a class="logo" href="${versAccueil}">OG <span>Marketplace</span></a>
+    <form class="chercher" method="get" action="${versAccueil}">
       <input type="search" name="q" placeholder="Chercher un article" value="${echapper(recherche)}" aria-label="Chercher">
       <button class="bouton" type="submit">Chercher</button>
     </form>
+    ${req?.session?.loggedIn ? '<a class="bouton fantome" href="/mon-espace">Mes annonces</a>' : ""}
     <a class="bouton vendre" href="/vendre">Vendre</a>
   </div>
 </header>
@@ -483,6 +490,26 @@ router.get("/a/:id", async (req, res) => {
         }));
     }
 
+    // ── LE COMPTEUR DE VUES, QUI N'AVAIT JAMAIS ÉTÉ BRANCHÉ ─────────────
+    //
+    // La colonne `annonces.vues` existe depuis le début. Mesuré : AUCUN
+    // endroit du code ne l'incrémente. Elle vaut donc zéro partout, et
+    // l'espace vendeur afficherait « 0 vue » sur une annonce que trente
+    // personnes ont ouverte.
+    //
+    // On compte ici, et seulement ici. Deux bornes :
+    //   — la vue du vendeur sur sa propre annonce ne compte pas, sinon le
+    //     chiffre dit surtout combien de fois il est venu la regarder ;
+    //   — l'écriture est détachée et ne lève jamais : personne ne doit
+    //     voir une page d'erreur parce qu'un compteur a échoué.
+    //
+    // Les annonces publiées avant aujourd'hui repartent donc de zéro. C'est
+    // exact : personne ne comptait.
+    if (!req.session?.loggedIn || String(req.session.userId) !== String(a.vendeur_id)) {
+        db.query(`UPDATE annonces SET vues = COALESCE(vues, 0) + 1 WHERE id = $1`, [a.id])
+            .catch((err) => console.error("❌ compteur de vues :", err.message));
+    }
+
     let photos = [];
     try { photos = JSON.parse(a.photos_urls || "[]"); } catch { photos = []; }
     if (!Array.isArray(photos) || !photos.length) photos = a.photo_url ? [a.photo_url] : [];
@@ -588,3 +615,11 @@ ${connecte && !sonAnnonce ? `<script>
 });
 
 module.exports = router;
+
+// Partagés avec l'espace vendeur, qui est un autre routeur : une seule
+// feuille de style et une seule façon d'afficher un prix. Deux copies
+// finiraient par ne plus dire la même chose, et c'est toujours celle qu'on
+// ne regarde pas qui se trompe.
+module.exports.gabarit = page;
+module.exports.prixAffiche = prixAffiche;
+module.exports.echapper = echapper;

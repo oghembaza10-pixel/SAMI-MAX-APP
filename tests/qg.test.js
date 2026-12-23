@@ -755,6 +755,10 @@ function marque(html) {
         // Elle s'ouvrira chez elle le jour où elle le demandera, et ce sera
         // alors SA marque que la page portera.
         "/og": false,
+        // L'espace vendeur d'OG Marketplace : il n'a de sens que là où
+        // /og et /vendre sont ouverts. Les trois s'ouvriront ensemble chez
+        // une partenaire, ou pas du tout.
+        "/mon-espace": false,
         "/hub": false, "/academy": false, "/arsenal": false,
         // Ouverte pour Inès : « on va relâcher la Marketplace ».
         "/marketplace": true,

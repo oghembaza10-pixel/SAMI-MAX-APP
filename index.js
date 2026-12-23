@@ -745,6 +745,11 @@ app.use("/vendre",      require("./routes/vendre"));
 // Fermée chez une partenaire par le même mécanisme que /vendre : le chemin
 // n'est déclaré dans les `chemins` d'aucun module.
 app.use("/og",          require("./routes/og"));
+// L'espace du vendeur : ses annonces, leurs vues, les messages reçus, et
+// de quoi corriger un prix sans republier. Il dit aussi ce qui n'existe
+// PAS encore — ventes, colis, solde — plutôt que d'afficher des onglets
+// vides en attendant que les commandes soient ouvertes.
+app.use("/mon-espace",  require("./routes/espace-vendeur"));
 app.use("/drivers",     require("./routes/drivers"));
 // ── LE PONT VERS LES AGENTS EXTÉRIEURS ───────────────────────────────────
 //
