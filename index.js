@@ -706,6 +706,30 @@ app.use("/discussions", require("./routes/discussions"));
 app.use("/messages", require("./routes/messages"));
 app.use("/stories",     require("./routes/stories"));
 app.use("/marketplace", require("./routes/marketplace"));
+// ── LA PORTE « VENDRE » ──────────────────────────────────────────────────
+//
+// routes/marketplace.js fait 6 862 lignes et porte tout : catalogue, fiche
+// produit, publication, favoris, avis, commandes. Il n'y avait aucun chemin
+// évident pour qui veut simplement vendre quelque chose.
+//
+// Celle-ci est un fichier NEUF et ne touche à rien : l'ancien formulaire
+// continue de servir /marketplace/publier exactement comme avant. Les deux
+// cohabitent, et le jour où plus personne n'appelle l'ancien, il s'éteint
+// tout seul. C'est la règle de la maison — écrire du neuf dans du neuf —
+// et c'est aussi la façon la moins risquée de remplacer quelque chose qui
+// marche.
+//
+// MONTÉE APRÈS LA PORTE (ligne 510), et le défaut est le bon. Mesuré :
+//
+//     chez nous            OUVERTE
+//     chez coindudigital   FERMÉE
+//
+// Le chemin n'est déclaré dans les `chemins` d'aucun module, donc la porte
+// le ferme chez elle sans qu'on ait rien à ajouter. Vendre chez une
+// partenaire est une décision qui se prendra avec elle, pas un effet de
+// bord d'un montage. Le registre de qg.test.js le dit aussi, et c'est lui
+// qui refuserait un oubli.
+app.use("/vendre",      require("./routes/vendre"));
 app.use("/drivers",     require("./routes/drivers"));
 // ── LE PONT VERS LES AGENTS EXTÉRIEURS ───────────────────────────────────
 //

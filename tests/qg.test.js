@@ -742,6 +742,14 @@ function marque(html) {
         // sont pas à elle : la porte les ferme sur son domaine, et le
         // routeur exige en plus le fondateur.
         "/social": false,
+        // La porte « Vendre » d'OG Marketplace : photos qui deviennent une
+        // annonce. Déclarée à NOUS, et pas par prudence — publier une
+        // annonce engage un vendeur devant un acheteur, avec un prix et une
+        // livraison derrière. On n'ouvre pas ça chez quelqu'un d'autre sans
+        // qu'elle l'ait demandé. Le jour où Inès veut vendre chez elle, on
+        // ajoute /vendre aux `chemins` de son module marketplace, et cette
+        // ligne passe à true — ensemble, pas l'une sans l'autre.
+        "/vendre": false,
         "/hub": false, "/academy": false, "/arsenal": false,
         // Ouverte pour Inès : « on va relâcher la Marketplace ».
         "/marketplace": true,
