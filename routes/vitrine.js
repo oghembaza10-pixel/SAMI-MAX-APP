@@ -11,7 +11,7 @@ const CLOUDINARY_CLOUD_NAME = "ojwx5hft";
 const CLOUDINARY_UPLOAD_PRESET = "MARKETPLACE OG";
 
 function requireAuth(req, res, next) {
-    if (!req.session?.loggedIn) return res.redirect("/login");
+    if (!req.session?.loggedIn) return res.redirect(`/marketplace/login?next=${encodeURIComponent(req.originalUrl)}`);
     next();
 }
 

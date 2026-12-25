@@ -9,9 +9,151 @@ const CLOUDINARY_CLOUD_NAME = "ojwx5hft";
 const CLOUDINARY_UPLOAD_PRESET = "MARKETPLACE OG";
 
 function requireAuth(req, res, next) {
-    if (!req.session?.loggedIn) return res.redirect("/login");
+    if (!req.session?.loggedIn) return res.redirect(`/marketplace/login?next=${encodeURIComponent(req.originalUrl)}`);
     next();
 }
+
+// ==========================================================================
+// ENTRÉE / SORTIE — propres au Marketplace (mêmes comptes utilisateurs,
+// mais aucune redirection vers /login, /register ou le reste de l'app SAMII)
+// ==========================================================================
+
+router.get("/login", (req, res) => {
+    if (req.session?.loggedIn) return res.redirect("/marketplace");
+
+    const requestedNext = typeof req.query.next === "string" ? req.query.next : "";
+    const next = /^\/(marketplace|vitrine)(\/[\w\-.%]*)*$/.test(requestedNext) ? requestedNext : "/marketplace";
+
+    res.send(`<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connexion — SAMII Marketplace</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:#03060b;font-family:Inter,Arial,sans-serif;display:flex;justify-content:center;align-items:center;min-height:100vh;color:#f5fbff;padding:20px;}
+.box{width:100%;max-width:380px;background:#091522;padding:35px;border-radius:16px;border:1px solid rgba(0,217,255,.16);}
+h1{text-align:center;color:#00d9ff;margin-bottom:6px;font-size:1.4rem;}
+p.sub{text-align:center;color:#7f96a8;font-size:.82rem;margin-bottom:20px;}
+input{width:100%;padding:12px;margin-top:12px;border:1px solid rgba(0,217,255,.16);border-radius:10px;background:#03070d;color:white;font-size:.95rem;}
+input:focus{outline:none;border-color:#00d9ff;}
+button{width:100%;padding:13px;margin-top:22px;background:#00d9ff;border:none;border-radius:10px;font-weight:800;font-size:1rem;cursor:pointer;color:#001018;}
+button:hover{opacity:.9;}
+.msg{margin-top:14px;text-align:center;font-size:.86rem;color:#ff5a7a;min-height:20px;}
+.msg.ok{color:#4caf50;}
+small{display:block;margin-top:18px;text-align:center;color:#7f96a8;font-size:.8rem;}
+a{color:#00d9ff;text-decoration:none;}
+</style>
+</head>
+<body>
+<div class="box">
+<h1>🛍️ Marketplace SAMII</h1>
+<p class="sub">Connecte-toi pour acheter, vendre et gérer tes annonces.</p>
+<form id="form-market-login">
+<input name="email" type="email" placeholder="Adresse e-mail" required>
+<input name="password" type="password" placeholder="Mot de passe" required>
+<button type="submit">Se connecter</button>
+</form>
+<div class="msg" id="msg"></div>
+<small>Pas encore de compte ? <a href="/marketplace/register">Créer un compte</a></small>
+</div>
+<script>
+document.getElementById('form-market-login').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg  = document.getElementById('msg');
+    const data = Object.fromEntries(new FormData(e.target));
+    msg.textContent = '⏳ Connexion...';
+    msg.className   = 'msg';
+    const res  = await fetch('/login', {
+        method : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body   : JSON.stringify(data),
+    });
+    const json = await res.json();
+    if (json.success) {
+        msg.textContent = '✅ Connecté ! Redirection...';
+        msg.className   = 'msg ok';
+        window.location.href = ${JSON.stringify(next)};
+    } else {
+        msg.textContent = json.error || '❌ Erreur. Réessayez.';
+        msg.className   = 'msg';
+    }
+});
+</script>
+</body>
+</html>`);
+});
+
+router.get("/register", (req, res) => {
+    if (req.session?.loggedIn) return res.redirect("/marketplace");
+
+    res.send(`<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Créer un compte — SAMII Marketplace</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:#03060b;font-family:Inter,Arial,sans-serif;display:flex;justify-content:center;align-items:center;min-height:100vh;color:#f5fbff;padding:20px;}
+.box{width:100%;max-width:400px;background:#091522;padding:35px;border-radius:16px;border:1px solid rgba(0,217,255,.16);}
+h1{text-align:center;color:#00d9ff;margin-bottom:6px;font-size:1.4rem;}
+p.sub{text-align:center;color:#7f96a8;font-size:.82rem;margin-bottom:20px;}
+input{width:100%;padding:12px;margin-top:12px;border:1px solid rgba(0,217,255,.16);border-radius:10px;background:#03070d;color:white;font-size:.95rem;}
+input:focus{outline:none;border-color:#00d9ff;}
+button{width:100%;padding:13px;margin-top:22px;background:#00d9ff;border:none;border-radius:10px;font-weight:800;font-size:1rem;cursor:pointer;color:#001018;}
+button:hover{opacity:.9;}
+.msg{margin-top:14px;text-align:center;font-size:.86rem;color:#ff5a7a;min-height:20px;}
+.msg.ok{color:#4caf50;}
+small{display:block;margin-top:18px;text-align:center;color:#7f96a8;font-size:.8rem;}
+a{color:#00d9ff;text-decoration:none;}
+</style>
+</head>
+<body>
+<div class="box">
+<h1>🛍️ Rejoindre la Marketplace</h1>
+<p class="sub">Crée ton compte pour publier et acheter des annonces.</p>
+<form id="form-market-register">
+<input name="nom" placeholder="Nom" required>
+<input name="prenom" placeholder="Prénom" required>
+<input name="email" type="email" placeholder="Email" required>
+<input name="telephone" placeholder="Téléphone" required>
+<input name="password" type="password" placeholder="Mot de passe" required minlength="6">
+<button type="submit">Créer mon compte</button>
+</form>
+<div class="msg" id="msg"></div>
+<small>Déjà un compte ? <a href="/marketplace/login">Se connecter</a></small>
+</div>
+<script>
+document.getElementById('form-market-register').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg  = document.getElementById('msg');
+    const data = Object.fromEntries(new FormData(e.target));
+    data.type_compte = 'client';
+    msg.textContent = '⏳ Création en cours...';
+    msg.className   = 'msg';
+    const res  = await fetch('/register', {
+        method : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body   : JSON.stringify(data),
+    });
+    const json = await res.json();
+    if (json.success) {
+        msg.textContent = json.message || '✅ Compte créé !';
+        msg.className   = 'msg ok';
+        setTimeout(() => window.location.href = '/register/en-attente', 1200);
+    } else {
+        msg.textContent = json.error || '❌ Erreur. Réessayez.';
+        msg.className   = 'msg';
+    }
+});
+</script>
+</body>
+</html>`);
+});
+
+router.get("/logout", (req, res) => {
+    req.session.destroy(() => res.redirect("/marketplace"));
+});
 
 const CATEGORIES_AMAZON = [
     { id: "tous", label: "Toutes nos catégories" },
@@ -274,16 +416,16 @@ body.light .sidebar{background:rgba(247,251,254,.95);}
 </head>
 <body>
 <aside class="sidebar">
-<div><div class="brand"><div class="brand-mark">OG</div><div class="brand-name">SAMII <span>TECHNOLOGY</span></div></div>
+<div><div class="brand"><div class="brand-mark">OG</div><div class="brand-name">SAMII <span>MARKETPLACE</span></div></div>
 <nav>
-<a href="/qg" class="side-link"><i data-lucide="layout-dashboard"></i> QG Central</a>
 <a href="/marketplace" class="side-link active"><i data-lucide="store"></i> Marketplace</a>
-<a href="/community" class="side-link"><i data-lucide="users"></i> Communauté</a>
+<a href="/marketplace/favoris" class="side-link"><i data-lucide="heart"></i> Mes favoris</a>
+<a href="/marketplace/publier" class="side-link"><i data-lucide="plus"></i> Publier une annonce</a>
 <a href="/marketplace/services-demandes" class="side-link"><i data-lucide="concierge-bell"></i> Demandes de service</a>
-<a href="/arsenal" class="side-link"><i data-lucide="shield-check"></i> Arsenal</a>
-<a href="/academy" class="side-link"><i data-lucide="graduation-cap"></i> Academy</a>
+<a href="/vitrine/${encodeURIComponent(req.session.userId || "")}" class="side-link"><i data-lucide="user"></i> Mon profil</a>
+<a href="/marketplace/logout" class="side-link"><i data-lucide="log-out"></i> Déconnexion</a>
 </nav></div>
-<div class="side-bottom"><div class="side-ai"><span class="side-ai-dot"></span> SAMII ENGINE ACTIVE</div><div class="side-text">Marketplace synchronisée avec l'écosystème SAMII.</div></div>
+<div class="side-bottom"><div class="side-ai"><span class="side-ai-dot"></span> SAMII ENGINE ACTIVE</div><div class="side-text">La marketplace de l'écosystème SAMII.</div></div>
 </aside>
 <div class="main">
 <header class="header">
@@ -330,10 +472,10 @@ ${regionChipsHtml}
 </aside>
 <div class="toast" id="toast"></div>
 <nav class="mobile-nav">
-<a href="/qg"><i data-lucide="layout-dashboard"></i> QG</a>
 <a href="/marketplace" class="active"><i data-lucide="store"></i> Marché</a>
-<a href="/community"><i data-lucide="users"></i> Communauté</a>
-<a href="/arsenal"><i data-lucide="shield-check"></i> Arsenal</a>
+<a href="/marketplace/favoris"><i data-lucide="heart"></i> Favoris</a>
+<a href="/marketplace/publier"><i data-lucide="plus"></i> Publier</a>
+<a href="/vitrine/${encodeURIComponent(req.session.userId || "")}"><i data-lucide="user"></i> Profil</a>
 </nav>
 <script>
 if (typeof lucide!=="undefined") lucide.createIcons();
