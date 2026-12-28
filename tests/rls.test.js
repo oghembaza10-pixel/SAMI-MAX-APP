@@ -99,6 +99,8 @@ const JAMAIS_OUVERTES = {
     api_cles: "les clés des partenaires",
     webhooks_sortants: "les secrets de signature HMAC",
     tendances_video_sources: "des clés d'API tierces",
+    desktop_enrollments: "des codes d'enrôlement à usage unique",
+    desktop_devices: "les empreintes des jetons des appareils locaux",
 };
 
 const srcBrut = fs.readFileSync(path.join(RACINE, "services/schema.js"), "utf8");
