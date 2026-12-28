@@ -114,6 +114,7 @@ const workspaceService = {
         async query(sql, params) {
             if (sql.includes("FROM desktop_devices d")) {
                 tokenRecherche = params[0];
+                if (params[1] !== "samii") return [];
                 return [{
                     id: 42, user_id: "u-1", workspace_id: "ws-1",
                     community_slug: "samii", device_name: "Dynabook L50",
@@ -135,7 +136,7 @@ const workspaceService = {
     assert.strictEqual(majDerniereVue, true);
     assert.strictEqual(await desktop.verifierJeton({
         db: dbJeton, token: echange.token, communaute: "coindudigital",
-    }) instanceof Object, true, "le service transmet la communauté demandée à la requête SQL");
+    }), null, "un jeton SAMII ne peut pas être utilisé chez une communauté partenaire");
 
     let revokeParams;
     const dbRevoke = {
