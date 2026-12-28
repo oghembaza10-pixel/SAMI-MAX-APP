@@ -101,7 +101,29 @@ function resumerPourLaTrace(sortie) {
 // La distinction se fait sur le drapeau `degrade` posé par geminiService, et
 // PAS sur le texte de la phrase : comparer des phrases, c'est se condamner à
 // oublier la comparaison le jour où la phrase change.
-async function demander(message, { workspaceId, source } = {}) {
+async function demander(message, {
+    workspaceId, source, moteur = "gemini", ollamaLocalAutorise = false,
+} = {}) {
+    // Qwen est une voie locale explicite, réservée au texte des agents.
+    // Elle ne reçoit aucun outil et refuse toute instance Ollama distante :
+    // Render ne doit jamais tenter de joindre un PC par une URL publique.
+    if (moteur === "ollama") {
+        if (ollamaLocalAutorise !== true) {
+            throw new Error("Qwen local non autorisé pour cette mission.");
+        }
+        const ollama = require("../../../services/ollama");
+        if (!ollama.etat().localOnlyByDefault) {
+            throw new Error("Ollama distant refusé : seul le service local par défaut est autorisé.");
+        }
+        const resultat = await ollama.generate(message);
+        if (!resultat?.success) {
+            throw new Error(`Qwen local indisponible — ${resultat?.error || "aucune réponse"}`);
+        }
+        const texteLocal = String(resultat.response || "").trim();
+        if (!texteLocal) throw new Error("Qwen local a renvoyé un texte vide.");
+        return texteLocal;
+    }
+
     const r = await gemini.chat({
         message,
         context: { source: source || "social-agents", workspaceId, audience: "souverain" },

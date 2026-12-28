@@ -151,7 +151,7 @@ SITUATION : ${entree.situation || entree.demande || "non précisée"}
 ${entree.metier ? `MÉTIER : ${entree.metier}` : ""}
 
 Réponds en trois phrases courtes, une par obstacle.`,
-                { workspaceId: contexte.workspaceId, source: "mission-strategie" });
+                { workspaceId: contexte.workspaceId, source: "mission-strategie", moteur: contexte.moteur, ollamaLocalAutorise: contexte.ollamaLocalAutorise === true });
             return { analyse: texte };
         },
     },
@@ -169,7 +169,7 @@ ${entree.analyse || "(analyse manquante)"}
 Écris un plan d'action en quatre étapes, dans l'ordre où il faut les faire.
 Chaque étape tient en une phrase et dit QUOI FAIRE, pas pourquoi c'est
 important. Reste dans les moyens d'un petit commerce.`,
-                { workspaceId: contexte.workspaceId, source: "mission-strategie" });
+                { workspaceId: contexte.workspaceId, source: "mission-strategie", moteur: contexte.moteur, ollamaLocalAutorise: contexte.ollamaLocalAutorise === true });
             return { plan: texte };
         },
     },
@@ -188,7 +188,7 @@ PLAN :
 ${entree.plan || "(plan manquant)"}
 
 S'il tient debout, réponds exactement : RIEN À SIGNALER`,
-                { workspaceId: contexte.workspaceId, source: "mission-strategie" });
+                { workspaceId: contexte.workspaceId, source: "mission-strategie", moteur: contexte.moteur, ollamaLocalAutorise: contexte.ollamaLocalAutorise === true });
             return { controle: texte };
         },
     },

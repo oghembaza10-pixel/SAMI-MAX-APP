@@ -51,7 +51,50 @@ const ollama = require("../services/ollama");
         assert.strictEqual(r.success, false);
         assert.match(r.error, /inaccessible/i);
 
-        console.log("\n✅ ollama : 6 groupes de vérifications passés");
+        console.log("── Les agents gardent Gemini par défaut ──");
+        const baseAgents = require("../engines/social/agents/base");
+        const gemini = require("../services/geminiService");
+        const ancienChat = gemini.chat;
+        const ancienneGeneration = ollama.generate;
+        const ancienUrl = process.env.OLLAMA_BASE_URL;
+        let appelsGemini = 0;
+        gemini.chat = async () => { appelsGemini++; return { type: "text", text: "Réponse Gemini" }; };
+        ollama.generate = async () => ({ success: true, response: "Réponse Qwen" });
+        try {
+            let texte = await baseAgents.demander("Analyse", { workspaceId: "test-agent" });
+            assert.strictEqual(texte, "Réponse Gemini");
+            assert.strictEqual(appelsGemini, 1);
+
+            console.log("── Qwen exige une autorisation interne explicite ──");
+            await assert.rejects(
+                () => baseAgents.demander("Analyse", { moteur: "ollama" }),
+                /non autorisé/i
+            );
+
+            console.log("── Qwen local sert uniquement du texte sur boucle locale ──");
+            delete process.env.OLLAMA_BASE_URL;
+            texte = await baseAgents.demander("Analyse", {
+                moteur: "ollama", ollamaLocalAutorise: true,
+            });
+            assert.strictEqual(texte, "Réponse Qwen");
+            assert.strictEqual(appelsGemini, 1);
+
+            console.log("── Une URL Ollama distante est refusée ──");
+            process.env.OLLAMA_BASE_URL = "https://example.invalid";
+            await assert.rejects(
+                () => baseAgents.demander("Analyse", {
+                    moteur: "ollama", ollamaLocalAutorise: true,
+                }),
+                /Ollama distant refusé/i
+            );
+        } finally {
+            gemini.chat = ancienChat;
+            ollama.generate = ancienneGeneration;
+            if (ancienUrl === undefined) delete process.env.OLLAMA_BASE_URL;
+            else process.env.OLLAMA_BASE_URL = ancienUrl;
+        }
+
+        console.log("\\n✅ ollama : connecteur et pont agent vérifiés");
     } catch (error) {
         console.error("❌ ollama :", error.message);
         process.exitCode = 1;
