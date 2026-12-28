@@ -26,6 +26,7 @@ function ensureWorker() {
   };
   worker.onerror = (event) => {
     const error = new Error(event.message || "Le moteur français ne démarre pas");
+    if (rejectLoading) { const reject = rejectLoading; rejectLoading = null; reject(error); }
     for (const task of pending.values()) task.reject(error);
     pending.clear();
     worker?.terminate();
