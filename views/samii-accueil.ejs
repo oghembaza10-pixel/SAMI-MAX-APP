@@ -1768,6 +1768,9 @@ html[dir="rtl"] .envoyer { transform: scaleX(-1); }
                     <button class="outil" id="micro" type="button"
                             aria-label="<%= L("Parler à SAMII") %>"
                             title="<%= L("Parler plutôt qu'écrire") %>">🎙</button>
+                    <button class="outil" id="voix-sortie" type="button"
+                            aria-label="Activer la voix de SAMII" title="Activer ou couper la voix de SAMII"
+                            aria-pressed="false">🔊</button>
 
                     <button class="envoyer" id="envoyer" type="submit" aria-label="<%= L("Envoyer") %>">↑</button>
                 </form>
@@ -1936,6 +1939,7 @@ window.SAMII_CLOUDINARY = <%- JSON.stringify({ nuage: cloudinary.CLOUD_NAME, pre
 </div>
 <% } %>
 
+<script src="<%= v("/js/voix-sortie.js") %>"></script>
 <script src="<%= v("/js/samii-accueil.js") %>"></script>
 <script src="/js/pwa-register.js" defer></script>
 </body>
