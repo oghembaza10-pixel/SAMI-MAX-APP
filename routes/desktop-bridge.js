@@ -6,7 +6,7 @@ const express = require("express");
 const rateLimit = require("express-rate-limit");
 const db = require("../services/db");
 const workspaceService = require("../services/workspaceService");
-const { sessionValide } = require("../services/socketAccess");
+const { sessionValide, autoriserSession } = require("../services/socketAccess");
 const desktop = require("../services/desktopEnrollment");
 
 const router = express.Router();
@@ -30,7 +30,12 @@ const limiterEchange = rateLimit({
 
 function requireSession(req, res, next) {
     if (!sessionValide(req.session)) return res.status(401).json({ error: "Non connecté." });
-    next();
+    autoriserSession(req.session, { db, communaute: COMMUNAUTE })
+        .then((autorise) => {
+            if (!autorise) return res.status(403).json({ error: "Compte inactif ou communauté non autorisée." });
+            next();
+        })
+        .catch(() => res.status(503).json({ error: "Vérification du compte impossible." }));
 }
 
 function requireDevice(req, res, next) {
