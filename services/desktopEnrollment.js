@@ -154,7 +154,7 @@ async function revoquerAppareil({ db, id, userId, communaute }) {
     return rows.length > 0;
 }
 
-async function verifierJeton({ db, token, communaute }) {
+async function verifierJeton({ db, token, communaute, workspaceService }) {
     if (typeof token !== "string" || token.length < 40 || token.length > 100
         || !communauteValide(communaute)) return null;
     const rows = await db.query(
@@ -173,6 +173,16 @@ async function verifierJeton({ db, token, communaute }) {
         [empreinte(token), communaute],
     );
     if (!rows.length) return null;
+    if (rows[0].workspace_id) {
+        try {
+            const workspace = await workspaceService?.getById(rows[0].workspace_id);
+            const sessionAppareil = { userId: rows[0].user_id, typeCompte: rows[0].type_compte };
+            if (!workspace || workspace.actif === false
+                || !workspaceService?.appartientA(workspace, rows[0].email, sessionAppareil)) return null;
+        } catch {
+            return null;
+        }
+    }
     await db.query(
         "UPDATE desktop_devices SET last_seen_at = NOW(), updated_at = NOW() WHERE id = $1",
         [rows[0].id],
