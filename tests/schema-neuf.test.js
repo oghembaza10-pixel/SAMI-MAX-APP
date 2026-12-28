@@ -59,6 +59,11 @@ const CREEES = new Set(
     [...TOUT.matchAll(/CREATE TABLE IF NOT EXISTS\s+(?:public\.)?([a-z_]+)/gi)].map((m) => m[1].toLowerCase()),
 );
 
+for (const table of ["desktop_enrollments", "desktop_devices"]) {
+    verifier(CREEES.has(table),
+        `la table ${table} du Desktop Bridge n'est pas créée au démarrage`);
+}
+
 // ══════════════════════════════════════════════════════════════════════════
 // 1. LE BLOC DES FONDATIONS EST LE PREMIER
 // ══════════════════════════════════════════════════════════════════════════
