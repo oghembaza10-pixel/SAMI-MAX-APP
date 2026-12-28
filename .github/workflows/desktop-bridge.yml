@@ -1,0 +1,28 @@
+name: Desktop Bridge local
+
+on:
+  pull_request:
+    paths:
+      - "desktop-bridge/**"
+      - ".github/workflows/desktop-bridge.yml"
+  push:
+    branches:
+      - "feature/desktop-bridge-local-runtime"
+
+permissions:
+  contents: read
+
+jobs:
+  tests-local:
+    name: Tests du runtime local
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Vérifier la syntaxe
+        run: node --check desktop-bridge/agent.js && node --check desktop-bridge/agent.test.js
+      - name: Tester les protections et la génération simulée
+        run: node desktop-bridge/agent.test.js
