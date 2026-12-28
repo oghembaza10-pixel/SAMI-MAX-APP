@@ -393,10 +393,10 @@
         await attendreLesVoix();
 
         let dit = await parlerTinyVoca(dire);
-        if (!dit && navigateurAUnHomme()) {
-            dit = await parlerNavigateur(dire);
+        if (navigateurAUnHomme()) {
+            if (!dit) dit = await parlerNavigateur(dire);
             if (!dit && etat.kokoro) dit = await parlerKokoro(dire);
-        } else if (!dit) {
+        } else {
             // ── AUCUN MASCULIN SUR CE SYSTÈME ───────────────────────────
             //
             // C'est le cas d'Android, donc le plus courant chez la
