@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Essai voix française SAMII</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif}body{max-width:720px;margin:48px auto;padding:0 20px;background:#10131a;color:#f3f5f8}
+h1{font-size:1.6rem}p{color:#bac2cf;line-height:1.55}
+main{background:#1b2230;border:1px solid #303b4e;border-radius:16px;padding:22px}
+label{display:block;margin:16px 0 8px}textarea,select{width:100%;box-sizing:border-box;background:#111827;color:#fff;border:1px solid #46536a;border-radius:8px;padding:12px;font:inherit}
+button{margin:14px 8px 0 0;border:0;border-radius:9px;padding:11px 16px;background:#d8e4ff;color:#101827;font-weight:650;cursor:pointer}button:disabled{opacity:.45;cursor:wait}
+#status{min-height:3em;margin-top:16px;color:#b9d1ff;white-space:pre-wrap}
+small{color:#9aa6b7}
+</style>
+</head>
+<body>
+<h1>Essai de la voix française de SAMII</h1>
+<p>Prototype isolé — ne modifie pas la voix actuelle de SAMII. Le modèle se télécharge dans le navigateur au premier chargement (environ 18 Mo, plus le phonémiseur), puis le navigateur le met en cache.</p>
+<main>
+<label for="voice">Voix</label>
+<select id="voice"><option value="1" selected>FR_M1 — masculine</option><option value="0">FR_F1 — féminine</option></select>
+<label for="text">Texte à prononcer</label>
+<textarea id="text" rows="4">Bonjour. Je suis SAMII, votre assistant intelligent. Je peux vous aider à organiser votre travail et répondre à vos clients.</textarea>
+<button id="load">Charger le modèle</button>
+<button id="speak" disabled>Écouter</button>
+<div id="status" role="status">Le modèle n'est pas encore chargé.</div>
+</main>
+<p><small>Modèle : tiny-voca-fr, 4,5 millions de paramètres, Apache-2.0. Le dépôt signale que la voix masculine peut être un peu moins naturelle que la voix féminine. Écoute le résultat avant toute activation dans SAMII.</small></p>
+<script type="module">
+const status = document.querySelector("#status");
+const loadButton = document.querySelector("#load");
+const speakButton = document.querySelector("#speak");
+const textInput = document.querySelector("#text");
+const voiceInput = document.querySelector("#voice");
+let worker = null;
+let ready = false;
+let loading = false;
+let audioContext = null;
+let pendingText = null;
+
+function setStatus(value){status.textContent=value;}
+function getWorker(){
+  if(worker) return worker;
+  worker = new Worker("/js/vendor/tiny-voca-fr/worker.js",{type:"module"});
+  worker.onmessage = async ({data}) => {
+    if(data.type==="status"){setStatus(data.text+(data.progress==null?"": " — "+Math.round(data.progress*100)+"%"));return;}
+    if(data.type==="ready"){ready=true;loading=false;loadButton.disabled=false;speakButton.disabled=false;const voices=Array.isArray(data.voices)?data.voices:["FR_F1","FR_M1"];voiceInput.replaceChildren();voices.forEach((name,index)=>{const option=document.createElement("option");option.value=String(index);option.textContent=name+(name==="FR_M1"?" — masculine":name==="FR_F1"?" — féminine":"");if(name==="FR_M1")option.selected=true;voiceInput.append(option);});setStatus("Modèle prêt. Choisis la voix et clique sur Écouter.");if(pendingText!==null){const value=pendingText;pendingText=null;sendSpeech(value);}return;}
+    if(data.type==="done"){
+      try{
+        if(!audioContext) audioContext=new AudioContext();
+        if(audioContext.state!=="running") await audioContext.resume();
+        const buffer=audioContext.createBuffer(1,data.audio.length,data.sampleRate);
+        buffer.copyToChannel(data.audio,0);
+        const source=audioContext.createBufferSource();source.buffer=buffer;source.connect(audioContext.destination);source.start();
+        setStatus("Lecture en cours — "+(buffer.duration.toFixed(1))+" secondes.");
+        source.onended=()=>setStatus("Terminé. Tu peux essayer un autre texte.");
+      }catch(error){setStatus("Lecture audio impossible : "+error.message);}
+      speakButton.disabled=false;
+      return;
+    }
+    if(data.type==="error"){loading=false;loadButton.disabled=false;speakButton.disabled=false;setStatus("Erreur : "+data.message);return;}
+  };
+  worker.onerror=(error)=>{loading=false;loadButton.disabled=false;speakButton.disabled=false;setStatus("Erreur du moteur : "+error.message);};
+  return worker;
+}
+function load(){
+  if(ready||loading)return;
+  loading=true;loadButton.disabled=true;setStatus("Téléchargement et démarrage du moteur…");
+  getWorker().postMessage({type:"load"});
+}
+function sendSpeech(value){
+  if(!ready)return;
+  speakButton.disabled=true;setStatus("Synthèse en cours…");
+  getWorker().postMessage({type:"speak",id:Date.now(),text:value,voice:Number(voiceInput.value),speed:0.93});
+}
+loadButton.addEventListener("click",load);
+speakButton.addEventListener("click",async()=>{
+  const value=textInput.value.trim();if(!value)return;
+  try{if(!audioContext)audioContext=new AudioContext();await audioContext.resume();}catch{}
+  if(!ready){pendingText=value;load();return;}
+  sendSpeech(value);
+});
+</script>
+</body>
+</html>
