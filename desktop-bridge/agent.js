@@ -65,15 +65,13 @@ function creerBridge({ fetchImpl = global.fetch, token = crypto.randomBytes(32).
     let generationEnCours = false;
 
     const server = http.createServer(async (req, res) => {
-        // Défense en profondeur : écoute loopback + vérification de l'adresse.
         if (!estBoucleLocale(req.socket.remoteAddress)) return reponse(res, 403, { error: "Accès local uniquement." });
 
         const host = String(req.headers.host || "").toLowerCase();
-        if (host !== `${HOST}:${port}` && host !== `localhost:${port}` && !(port === 0 && /^127\\.0\\.0\\.1:\\d+$/.test(host))) {
-            return reponse(res, 400, { error: "En-tête Host refusé." });
-        }
+        const hostAutorise = host === `${HOST}:${port}` || host === `localhost:${port}` ||
+            (port === 0 && /^127\.0\.0\.1:\d+$/.test(host));
+        if (!hostAutorise) return reponse(res, 400, { error: "En-tête Host refusé." });
 
-        // Les navigateurs ne doivent pas pouvoir appeler le pont depuis une page web.
         if (req.headers.origin) return reponse(res, 403, { error: "Requêtes navigateur interdites." });
 
         if (req.method === "GET" && req.url === "/health") {
@@ -93,7 +91,7 @@ function creerBridge({ fetchImpl = global.fetch, token = crypto.randomBytes(32).
             return reponse(res, 404, { error: "Capacité inconnue." });
         }
 
-        if (!egalConstant(req.headers.authorization?.replace(/^Bearer\\s+/i, ""), token)) {
+        if (!egalConstant(req.headers.authorization?.replace(/^Bearer\s+/i, ""), token)) {
             return reponse(res, 401, { error: "Jeton local invalide." });
         }
 
