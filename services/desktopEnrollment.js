@@ -26,7 +26,7 @@ function nouveauCode() {
 
 function normaliserCode(code) {
     if (typeof code !== "string") return "";
-    const normalise = code.toUpperCase().replace(/[\\s-]/g, "");
+    const normalise = code.toUpperCase().replace(/[\s-]/g, "");
     return /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}$/.test(normalise) ? normalise : "";
 }
 
@@ -142,7 +142,7 @@ async function listerAppareils({ db, userId, communaute }) {
 }
 
 async function revoquerAppareil({ db, id, userId, communaute }) {
-    if (!/^\\d{1,18}$/.test(String(id || "")) || !userId || !communauteValide(communaute)) return false;
+    if (!/^\d{1,18}$/.test(String(id || "")) || !userId || !communauteValide(communaute)) return false;
     const rows = await db.query(
         `UPDATE desktop_devices
             SET revoked_at = NOW(), updated_at = NOW()
