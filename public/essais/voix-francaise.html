@@ -45,7 +45,7 @@ function getWorker(){
   worker = new Worker("/js/vendor/tiny-voca-fr/worker.js",{type:"module"});
   worker.onmessage = async ({data}) => {
     if(data.type==="status"){setStatus(data.text+(data.progress==null?"": " — "+Math.round(data.progress*100)+"%"));return;}
-    if(data.type==="ready"){ready=true;loading=false;loadButton.disabled=false;speakButton.disabled=false;setStatus("Modèle prêt. Choisis la voix et clique sur Écouter.");if(pendingText!==null){const value=pendingText;pendingText=null;sendSpeech(value);}return;}
+    if(data.type==="ready"){ready=true;loading=false;loadButton.disabled=false;speakButton.disabled=false;const voices=Array.isArray(data.voices)?data.voices:["FR_F1","FR_M1"];voiceInput.replaceChildren();voices.forEach((name,index)=>{const option=document.createElement("option");option.value=String(index);option.textContent=name+(name==="FR_M1"?" — masculine":name==="FR_F1"?" — féminine":"");if(name==="FR_M1")option.selected=true;voiceInput.append(option);});setStatus("Modèle prêt. Choisis la voix et clique sur Écouter.");if(pendingText!==null){const value=pendingText;pendingText=null;sendSpeech(value);}return;}
     if(data.type==="done"){
       try{
         if(!audioContext) audioContext=new AudioContext();
