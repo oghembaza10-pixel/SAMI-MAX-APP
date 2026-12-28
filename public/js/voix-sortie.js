@@ -217,6 +217,7 @@
         } catch (err) {
             etat.tinyVocaEchoue = true;
             console.warn("🔇 tiny-voca-fr indisponible, repli sur les voix existantes :", err.message);
+            chargerKokoro();
             prevenir("voix-repli", { fournisseur: "tiny-voca-fr", raison: err.message });
         } finally {
             etat.tinyVocaEnCours = false;
@@ -232,6 +233,7 @@
             try { etat.tinyVoca.stop(); } catch { /* moteur déjà arrêté */ }
             etat.tinyVoca = null;
             etat.tinyVocaEchoue = true;
+            chargerKokoro();
             return false;
         }
     }
@@ -431,15 +433,13 @@
         etat.parle = false;
     }
 
-    // Allumer la voix est un GESTE DE L'UTILISATEUR, et ça n'est pas un
-    // détail d'ergonomie : les navigateurs refusent de jouer un son tant que
-    // personne n'a cliqué sur la page. Charger Kokoro ici, au clic, c'est
-    // aussi ne rien télécharger chez quelqu'un qui ne veut pas de voix.
+    // Allumer la voix est un GESTE DE L'UTILISATEUR : aucun modèle n'est
+    // téléchargé avant ce clic. On tente d'abord le petit moteur masculin
+    // français ; Kokoro ne se charge qu'en secours si celui-ci échoue.
     function activer() {
         etat.actif = true;
         prevenir("voix-activee", {});
         chargerTinyVoca();
-        chargerKokoro();
         return true;
     }
 
