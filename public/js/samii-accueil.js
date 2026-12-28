@@ -33,6 +33,26 @@
     var saisie    = document.getElementById("saisie");
     var champ     = document.getElementById("champ");
     var envoyer   = document.getElementById("envoyer");
+    var voixBtn   = document.getElementById("voix-sortie");
+    var voixSortie = window.VoixSortie || null;
+    if (voixBtn && voixSortie) {
+        voixBtn.addEventListener("click", function () {
+            if (voixSortie.estActive()) {
+                voixSortie.desactiver();
+                voixBtn.setAttribute("aria-pressed", "false");
+                voixBtn.setAttribute("aria-label", "Activer la voix de SAMII");
+            } else {
+                voixSortie.activer();
+                voixBtn.setAttribute("aria-pressed", "true");
+                voixBtn.setAttribute("aria-label", "Couper la voix de SAMII");
+            }
+        });
+    }
+    function lireReponseSAMII(texte) {
+        if (voixSortie && voixSortie.estActive() && texte) {
+            voixSortie.parler(texte).catch(function (err) { console.warn("Voix SAMII:", err); });
+        }
+    }
     var jauge     = document.getElementById("jauge");
     var cote      = document.getElementById("cote");
     var burger    = document.getElementById("burger");
@@ -511,7 +531,10 @@
 
     // ── ENVOI ────────────────────────────────────────────────────────────
     function terminer(reponse, json) {
-        if (reponse) historique.push({ role: "model", message: reponse });
+        if (reponse) {
+            historique.push({ role: "model", message: reponse });
+            lireReponseSAMII(reponse);
+        }
         if (json && typeof json.restant === "number") restant = json.restant;
         peindreJauge();
         // La proposition de compte n'arrive jamais au premier message :
