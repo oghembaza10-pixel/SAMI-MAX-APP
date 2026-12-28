@@ -1441,4 +1441,7 @@ router.post("/push/unsubscribe", requireAuth, async (req, res) => {
     }
 });
 
+// Desktop Bridge : enrôlement des appareils locaux et révocation des jetons.
+router.use("/desktop", require("./desktop-bridge"));
+
 module.exports = router;
