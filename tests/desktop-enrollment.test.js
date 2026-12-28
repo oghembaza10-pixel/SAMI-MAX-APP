@@ -118,7 +118,7 @@ const workspaceService = {
                 return [{
                     id: 42, user_id: "u-1", workspace_id: "ws-1",
                     community_slug: "samii", device_name: "Dynabook L50",
-                    capabilities: [],
+                    capabilities: [], email: "owner@example.test", type_compte: "marchand",
                 }];
             }
             if (sql.includes("UPDATE desktop_devices SET last_seen_at")) {
@@ -129,14 +129,19 @@ const workspaceService = {
         },
     };
     const appareil = await desktop.verifierJeton({
-        db: dbJeton, token: echange.token, communaute: "samii",
+        db: dbJeton, token: echange.token, communaute: "samii", workspaceService,
     });
     assert.strictEqual(appareil.id, 42);
     assert.strictEqual(tokenRecherche, desktop.empreinte(echange.token));
     assert.strictEqual(majDerniereVue, true);
     assert.strictEqual(await desktop.verifierJeton({
-        db: dbJeton, token: echange.token, communaute: "coindudigital",
+        db: dbJeton, token: echange.token, communaute: "coindudigital", workspaceService,
     }), null, "un jeton SAMII ne peut pas être utilisé chez une communauté partenaire");
+    const appareilSansDroit = await desktop.verifierJeton({
+        db: dbJeton, token: echange.token, communaute: "samii",
+        workspaceService: { async getById() { return null; }, appartientA() { return false; } },
+    });
+    assert.strictEqual(appareilSansDroit, null, "le jeton cesse de fonctionner si le droit sur le QG disparaît");
 
     let revokeParams;
     const dbRevoke = {
