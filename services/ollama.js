@@ -2,13 +2,14 @@
 // OLLAMA — MOTEUR LOCAL (OPTIONNEL)
 // ==========================================================================
 // SAMII Cloud peut fonctionner sans Ollama. Ce service ne fait aucun appel
-// réseau au chargement : il contacte l'instance locale uniquement lorsqu'une
+// réseau au chargement : il contacte l'instance uniquement lorsqu'une
 // compétence l'appelle. Sur Render, OLLAMA_BASE_URL doit pointer vers une
 // instance accessible de façon privée/sécurisée ; localhost désigne Render,
 // pas le PC du fondateur.
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:11434";
-const DEFAULT_MODEL = "qwen2.5:3b";
+const DEFAULT_MODEL = "qwen3:4b";
+const SYSTEM_FRANCAIS = "Réponds toujours en français, avec un langage naturel, clair et précis. Si une autre langue est explicitement demandée, utilise cette langue.";
 
 class OllamaService {
     constructor() {
@@ -17,7 +18,7 @@ class OllamaService {
 
     configuration() {
         return {
-            baseUrl: String(process.env.OLLAMA_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, ""),
+            baseUrl: String(process.env.OLLAMA_BASE_URL || DEFAULT_BASE_URL).replace(/\\/+$/, ""),
             model: String(process.env.OLLAMA_MODEL || DEFAULT_MODEL).trim(),
         };
     }
@@ -57,7 +58,9 @@ class OllamaService {
                     model,
                     prompt,
                     stream: false,
-                    ...(options.system ? { system: String(options.system) } : {}),
+                    system: options.system
+                        ? String(options.system) + "\\n\\n" + SYSTEM_FRANCAIS
+                        : SYSTEM_FRANCAIS,
                     ...(options.format ? { format: options.format } : {}),
                     options: options.options && typeof options.options === "object" ? options.options : {},
                 }),
@@ -116,7 +119,7 @@ class OllamaService {
             return {
                 disponible: true,
                 model,
-                modeleInstalle: modeles.some((nom) => nom === model || nom.startsWith(model + ":")),
+                modeleInstalle: modeles.includes(model),
                 modeles,
             };
         } catch (error) {
