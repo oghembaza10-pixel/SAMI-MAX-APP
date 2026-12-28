@@ -6,6 +6,7 @@ let sequence = 0;
 let audioContext = null;
 let activeSource = null;
 const pending = new Map();
+let rejectLoading = null;
 
 function ensureWorker() {
   if (worker) return worker;
@@ -38,21 +39,30 @@ export function charger() {
   if (readyPromise) return readyPromise;
   readyPromise = new Promise((resolve, reject) => {
     const instance = ensureWorker();
+    const cleanup = () => {
+      clearTimeout(timeout);
+      instance.removeEventListener("message", onMessage);
+      rejectLoading = null;
+    };
     const timeout = setTimeout(() => {
+      cleanup();
       readyPromise = null;
       reject(new Error("Délai dépassé au chargement du moteur français"));
     }, 90000);
     const onMessage = ({ data }) => {
       if (data?.type === "ready") {
-        clearTimeout(timeout);
-        instance.removeEventListener("message", onMessage);
+        cleanup();
         resolve(true);
       } else if (data?.type === "error" && data.id == null) {
-        clearTimeout(timeout);
-        instance.removeEventListener("message", onMessage);
+        cleanup();
         readyPromise = null;
         reject(new Error(data.message || "Chargement du moteur impossible"));
       }
+    };
+    rejectLoading = (error) => {
+      cleanup();
+      readyPromise = null;
+      reject(error);
     };
     instance.addEventListener("message", onMessage);
     instance.postMessage({ type: "load" });
