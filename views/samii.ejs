@@ -240,6 +240,9 @@
                         </svg>
                         <span class="composer__pastille" aria-hidden="true"></span>
                     </button>
+                    <button type="button" id="samii-voice-toggle" class="composer__rond"
+                            aria-label="Activer la voix de SAMII" title="Activer ou couper la voix de SAMII"
+                            aria-pressed="false">🔊</button>
 
                     <%# `rows="1"` et une hauteur pilotée par le script : le champ
                         était un <input type="text">, donc une seule ligne, donc
@@ -393,6 +396,7 @@
 <script src="https://unpkg.com/lucide@latest"></script>
 <script src="/js/i18n.js"></script>
 <script src="/js/qg.js"></script>
+<script src="<%= v("/js/voix-sortie.js") %>"></script>
 <script src="<%= v("/js/samii-page.js") %>"></script>
 <script src="/js/pwa-register.js"></script>
 <script src="/js/push-register.js"></script>
