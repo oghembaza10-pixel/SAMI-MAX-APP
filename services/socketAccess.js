@@ -23,6 +23,30 @@ function sessionValide(session) {
     );
 }
 
+async function autoriserSession(session, { db, communaute } = {}) {
+    if (!sessionValide(session) || !db || !communaute) return false;
+    try {
+        const lignes = await db.query(
+            `SELECT email, COALESCE(communaute, 'samii') AS communaute
+               FROM utilisateurs
+              WHERE id = $1
+                AND actif = TRUE
+                AND COALESCE(statut_acces, 'actif') = 'actif'
+              LIMIT 1`,
+            [session.userId],
+        );
+        const utilisateur = lignes[0];
+        if (!utilisateur) return false;
+        const emailSession = String(session.email).trim().toLowerCase();
+        const emailBase = String(utilisateur.email || "").trim().toLowerCase();
+        return Boolean(emailBase && emailBase === emailSession
+            && utilisateur.communaute === communaute);
+    } catch (err) {
+        console.error("❌ Socket : authentification de session impossible :", err.message);
+        return false;
+    }
+}
+
 async function autoriserSalon(room, session, { workspaceService, db } = {}) {
     if (!sessionValide(session)) return false;
     if (typeof room !== "string" || !room.trim() || room.length > ROOM_MAX) return false;
@@ -85,4 +109,4 @@ async function autoriserSalon(room, session, { workspaceService, db } = {}) {
     return false;
 }
 
-module.exports = { sessionValide, autoriserSalon, ROOM_MAX };
+module.exports = { sessionValide, autoriserSession, autoriserSalon, ROOM_MAX };
