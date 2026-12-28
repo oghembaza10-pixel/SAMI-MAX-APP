@@ -7,6 +7,26 @@ document.addEventListener('DOMContentLoaded', () => {
     const input        = document.getElementById('samii-page-input');
     const feed         = document.getElementById('samii-page-feed');
     const micBtn       = document.getElementById('samii-mic-btn');
+    const voiceBtn     = document.getElementById('samii-voice-toggle');
+    const voiceOutput  = window.VoixSortie || null;
+    if (voiceBtn && voiceOutput) {
+        voiceBtn.addEventListener('click', () => {
+            if (voiceOutput.estActive()) {
+                voiceOutput.desactiver();
+                voiceBtn.setAttribute('aria-pressed', 'false');
+                voiceBtn.setAttribute('aria-label', 'Activer la voix de SAMII');
+            } else {
+                voiceOutput.activer();
+                voiceBtn.setAttribute('aria-pressed', 'true');
+                voiceBtn.setAttribute('aria-label', 'Couper la voix de SAMII');
+            }
+        });
+    }
+    function lireReponseSAMII(texte) {
+        if (voiceOutput && voiceOutput.estActive() && texte) {
+            voiceOutput.parler(texte).catch(err => console.warn('Voix SAMII:', err));
+        }
+    }
     const attachBtn    = document.getElementById('samii-attach-btn');
     const attachMenu   = document.getElementById('samii-attach-menu');
     const photoInput   = document.getElementById('samii-photo-input');
@@ -449,6 +469,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // avec les boutons 👍/👎 et l'identifiant du message.
             if (bulle) bulle.remove();
             addMessage('bot', reply, null, null, final?.messageId);
+            lireReponseSAMII(reply);
             afficherNiveau(final);
         } catch (err) {
             console.error(err);
@@ -466,7 +487,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     body: JSON.stringify(charge),
                 });
                 const data = await res2.json();
-                addMessage('bot', data.reply || "Je n'ai pas de réponse pour l'instant.", null, null, data.messageId);
+                const reply = data.reply || "Je n'ai pas de réponse pour l'instant.";
+                addMessage('bot', reply, null, null, data.messageId);
+                lireReponseSAMII(reply);
                 afficherNiveau(data);
             } catch (err2) {
                 console.error(err2);
