@@ -42,7 +42,7 @@ function requireDevice(req, res, next) {
     const authorization = String(req.get("authorization") || "");
     const match = authorization.match(/^Bearer ([A-Za-z0-9_-]{40,100})$/);
     if (!match) return res.status(401).json({ error: "Jeton appareil manquant." });
-    desktop.verifierJeton({ db, token: match[1], communaute: COMMUNAUTE })
+    desktop.verifierJeton({ db, token: match[1], communaute: COMMUNAUTE, workspaceService })
         .then((device) => {
             if (!device) return res.status(401).json({ error: "Jeton invalide, expiré ou révoqué." });
             req.desktopDevice = device;
