@@ -65,7 +65,7 @@ router.post("/enrollments", requireSession, limiterEnrolement, async (req, res) 
             nomAppareil: req.body?.deviceName,
         });
         if (!resultat.ok) return res.status(resultat.status).json({ error: resultat.error });
-        res.status(201).json({
+        res.set("Cache-Control", "no-store").status(201).json({
             success: true,
             code: resultat.code,
             expiresAt: resultat.expiresAt,
@@ -87,7 +87,7 @@ router.post("/exchange", limiterEchange, async (req, res) => {
             communaute: COMMUNAUTE,
         });
         if (!resultat.ok) return res.status(resultat.status).json({ error: resultat.error });
-        res.status(201).json({
+        res.set("Cache-Control", "no-store").status(201).json({
             success: true,
             token: resultat.token,
             expiresInDays: resultat.expiresInDays,
