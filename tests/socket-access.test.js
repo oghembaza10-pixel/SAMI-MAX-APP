@@ -1,5 +1,5 @@
 const assert = require("assert");
-const { sessionValide, autoriserSalon } = require("../services/socketAccess");
+const { sessionValide, autoriserSession, autoriserSalon } = require("../services/socketAccess");
 
 let verifs = 0;
 function verifier(ok, message) {
@@ -28,6 +28,9 @@ const workspaceService = {
 };
 const db = {
     async query(sql, params) {
+        if (sql.includes("SELECT email")) {
+            return [{ email: "marchand@example.test", communaute: "samii" }];
+        }
         if (sql.includes("FROM utilisateurs")) {
             return [{ telephone: params[0] === "user-123" ? "0550123456" : null }];
         }
@@ -44,6 +47,13 @@ const db = {
         "une session sans email ne doit pas être valide");
     verifier(!sessionValide({ loggedIn: false, userId: "user-123", email: "a@b.test" }),
         "une session déconnectée doit être refusée");
+    verifier(await autoriserSession(session, { db, communaute: "samii" }),
+        "le compte actif de la communauté du service peut ouvrir Socket.IO");
+    verifier(!(await autoriserSession(session, { db, communaute: "coindudigital" })),
+        "un compte SAMII ne peut pas ouvrir Socket.IO sur le service partenaire");
+    const dbCompteInconnu = { async query() { return []; } };
+    verifier(!(await autoriserSession(session, { db: dbCompteInconnu, communaute: "samii" })),
+        "un identifiant de session absent ou supprimé en base doit être refusé");
 
     verifier(await autoriserSalon("user-123", session, { workspaceService, db }),
         "un utilisateur peut recevoir ses propres notifications");
