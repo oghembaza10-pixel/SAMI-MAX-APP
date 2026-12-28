@@ -77,6 +77,7 @@ const CREEES = new Set(
     const fondations = schema.BLOCS[0].sql.join("\n");
     for (const table of ["utilisateurs", "workspaces", "produits", "admin_comptes",
         "samii_conversations", "prospects_vitrine", "publications",
+        "desktop_enrollments", "desktop_devices",
         "commandes", "clients", "rendez_vous", "annonces", "journal"]) {
         verifier(new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`, "i").test(fondations),
             `« ${table} » n'est pas créée par le bloc des fondations : sur une base neuve elle ` +
