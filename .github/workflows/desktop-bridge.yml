@@ -9,6 +9,9 @@ on:
     branches:
       - "feature/desktop-bridge-local-runtime"
 
+permissions:
+  contents: read
+
 jobs:
   tests-local:
     name: Tests du runtime local
