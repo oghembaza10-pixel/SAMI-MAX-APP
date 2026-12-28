@@ -55,9 +55,6 @@
         actif: false,          // l'utilisateur a-t-il allumé la voix ?
         audio: null,
         voixNavigateur: null,
-        tinyVoca: null,
-        tinyVocaEnCours: false,
-        tinyVocaEchoue: false,
     };
 
     const ecouteurs = [];
@@ -200,42 +197,6 @@
             dire.onerror = () => resoudre(false);
             global.speechSynthesis.speak(dire);
         });
-    }
-
-    // ── FOURNISSEUR FRANÇAIS : TINY-VOCA-FR (open source, navigateur) ──
-    // Chargé en arrière-plan après activation. Si le téléchargement ou le
-    // démarrage échoue, les fournisseurs déjà présents restent disponibles.
-    async function chargerTinyVoca() {
-        if (etat.tinyVoca || etat.tinyVocaEnCours || etat.tinyVocaEchoue) return;
-        etat.tinyVocaEnCours = true;
-        prevenir("voix-chargement", { fournisseur: "tiny-voca-fr" });
-        try {
-            const moteur = await import("/js/voix-tiny-voca-fr.js");
-            await moteur.charger();
-            etat.tinyVoca = moteur;
-            prevenir("voix-prete", { fournisseur: "tiny-voca-fr", voix: "FR_M1" });
-        } catch (err) {
-            etat.tinyVocaEchoue = true;
-            console.warn("🔇 tiny-voca-fr indisponible, repli sur les voix existantes :", err.message);
-            chargerKokoro();
-            prevenir("voix-repli", { fournisseur: "tiny-voca-fr", raison: err.message });
-        } finally {
-            etat.tinyVocaEnCours = false;
-        }
-    }
-
-    async function parlerTinyVoca(texte) {
-        if (!etat.tinyVoca) return false;
-        try {
-            return await etat.tinyVoca.parler(texte);
-        } catch (err) {
-            console.warn("🔇 tiny-voca-fr a échoué, repli sur les voix existantes :", err.message);
-            try { etat.tinyVoca.stop(); } catch { /* moteur déjà arrêté */ }
-            etat.tinyVoca = null;
-            etat.tinyVocaEchoue = true;
-            chargerKokoro();
-            return false;
-        }
     }
 
     // ── FOURNISSEUR 2 : KOKORO (0 €, dans le navigateur) ────────────────
@@ -392,9 +353,9 @@
         // sur une information absente.
         await attendreLesVoix();
 
-        let dit = await parlerTinyVoca(dire);
+        let dit = false;
         if (navigateurAUnHomme()) {
-            if (!dit) dit = await parlerNavigateur(dire);
+            dit = await parlerNavigateur(dire);
             if (!dit && etat.kokoro) dit = await parlerKokoro(dire);
         } else {
             // ── AUCUN MASCULIN SUR CE SYSTÈME ───────────────────────────
@@ -428,18 +389,18 @@
 
     function stop() {
         if (navigateurDisponible()) global.speechSynthesis.cancel();
-        if (etat.tinyVoca) { try { etat.tinyVoca.stop(); } catch { /* déjà arrêté */ } }
         if (etat.audio) { try { etat.audio.pause(); } catch { /* déjà arrêté */ } etat.audio = null; }
         etat.parle = false;
     }
 
-    // Allumer la voix est un GESTE DE L'UTILISATEUR : aucun modèle n'est
-    // téléchargé avant ce clic. On tente d'abord le petit moteur masculin
-    // français ; Kokoro ne se charge qu'en secours si celui-ci échoue.
+    // Allumer la voix est un GESTE DE L'UTILISATEUR, et ça n'est pas un
+    // détail d'ergonomie : les navigateurs refusent de jouer un son tant que
+    // personne n'a cliqué sur la page. Charger Kokoro ici, au clic, c'est
+    // aussi ne rien télécharger chez quelqu'un qui ne veut pas de voix.
     function activer() {
         etat.actif = true;
         prevenir("voix-activee", {});
-        chargerTinyVoca();
+        chargerKokoro();
         return true;
     }
 
@@ -456,8 +417,7 @@
         desactiver,
         estActive: () => etat.actif,
         parleEnCeMoment: () => etat.parle,
-        fournisseur: () => etat.tinyVoca ? "tiny-voca-fr (FR_M1 masculine)"
-            : (navigateurAUnHomme() ? "navigateur (voix masculine)"
+        fournisseur: () => (navigateurAUnHomme() ? "navigateur (voix masculine)"
             : etat.kokoro ? "kokoro (féminine, faute de masculin français)" : "navigateur"),
         // Exposé pour pouvoir vérifier le choix depuis un test ou la console.
         voixRetenue: () => choisirVoixNavigateur(),
