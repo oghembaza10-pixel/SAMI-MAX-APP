@@ -43,6 +43,10 @@ Le dépôt SAMII demande de ne pas modifier index.js, package.json, le schéma S
 5. Ajouter l'endpoint cloud dans une branche séparée après audit des middlewares d'authentification, du cloisonnement par communauté et des journaux.
 6. Tester les révocations, les tentatives de rejeu, les permissions refusées, les coupures réseau et les mises à jour.
 
+## Tests automatisés
+
+Le workflow `.github/workflows/desktop-bridge.yml` exécute les vérifications de syntaxe Node.js 22 puis `node desktop-bridge/agent.test.js` à chaque modification du runtime. La fusion de ce workflow dans `OG.LABO` permet maintenant de déclencher ces tests sur cette demande de fusion.
+
 ## Non-objectifs
 
 Pas de prise de contrôle invisible du PC, pas d'accès distant général, pas d'exposition publique d'Ollama, pas de déploiement automatique sur Render.
