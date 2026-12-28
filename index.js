@@ -156,6 +156,7 @@ const app    = express();
 const server = http.createServer(app);
 const io     = new Server(server);
 const socketService = require("./services/socketService");
+const socketAccess = require("./services/socketAccess");
 socketService.init(io);
 
 // ── MIDDLEWARES ───────────────────────────────────────
@@ -380,7 +381,7 @@ const pgPool = new Pool({
     ssl: db.SSL,
 });
 
-app.use(session({
+const sessionMiddleware = session({
     store: new pgSession({
         pool                : pgPool,
         tableName           : "session",
@@ -395,7 +396,11 @@ app.use(session({
         secure   : process.env.NODE_ENV === "production",
         maxAge   : 7 * 24 * 60 * 60 * 1000,
     },
-}));
+});
+app.use(sessionMiddleware);
+// Même session PostgreSQL pour HTTP et Socket.IO : un socket n'est pas
+// authentifié simplement parce que le navigateur connaît l'URL du serveur.
+io.engine.use(sessionMiddleware);
 
 // ── LANGUE (fr/en sur les pages de l'Académie) ────────
 // Posé APRÈS la session : le choix de langue s'y mémorise, pour qu'un
@@ -1304,18 +1309,44 @@ app.get("/samii", requireAuth, async (req, res) => {
 
 // ── LOGOUT ───────────────────────────────────────────────
 app.get("/logout", (req, res) => {
+    const userId = req.session?.userId;
+    // La room utilisateur est jointe côté serveur après authentification.
+    // La couper avant de détruire la session évite de garder un socket actif
+    // après la déconnexion HTTP.
+    if (userId) io.in(String(userId)).disconnectSockets(true);
     req.session.destroy(() => res.redirect("/"));
 });
 
 // ── SOCKET.IO ────────────────────────────────────────────
+// Le cookie HTTP est relu dans le magasin PostgreSQL partagé. La communauté
+// est ensuite vérifiée sur le compte lui-même : le domaine ne suffit pas à
+// donner accès aux salons d'une autre communauté.
+io.use((socket, next) => {
+    const communaute = COMMUNAUTE_HOTE || require("./config/communautes").DEFAUT;
+    socketAccess.autoriserSession(socket.request.session, { db, communaute })
+        .then((autorise) => next(autorise ? undefined : new Error("unauthorized")))
+        .catch(() => next(new Error("unauthorized")));
+});
+
 io.on("connection", (socket) => {
+    const sessionSocket = socket.request.session;
+    // Les notifications privées sont rejointes côté serveur : le client
+    // n'a plus besoin de pouvoir choisir l'identifiant d'un autre compte.
+    socket.join(String(sessionSocket.userId));
     console.log("🔌 Socket connecté :", socket.id);
-    socket.on("join", (workspaceId) => {
-        if (workspaceId && typeof workspaceId === "string") {
-            socket.join(workspaceId);
-            console.log(`👑 Socket workspace : ${workspaceId}`);
+
+    socket.on("join", async (room) => {
+        const autorise = await socketAccess.autoriserSalon(room, sessionSocket, {
+            workspaceService,
+            db,
+        });
+        if (!autorise) {
+            console.warn("⚠️ Socket : tentative de salon non autorisée.");
+            return;
         }
+        socket.join(room.trim());
     });
+
     socket.on("disconnect", () => {
         console.log("🔌 Socket déconnecté :", socket.id);
     });
