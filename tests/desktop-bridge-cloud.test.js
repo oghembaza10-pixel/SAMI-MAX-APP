@@ -8,6 +8,8 @@ const { creerConnecteurCloud, normaliserUrlCloud } = require("../desktop-bridge/
     assert.equal(normaliserUrlCloud("http://127.0.0.1:3000"), "http://127.0.0.1:3000");
     assert.equal(normaliserUrlCloud("http://samii.example"), null);
     assert.equal(normaliserUrlCloud("javascript:alert(1)"), null);
+    assert.equal(normaliserUrlCloud("https://user:pass@samii.example"), null);
+    assert.equal(normaliserUrlCloud("https://samii.example/?token=x"), null);
 
     const appelsCloud = [];
     let connecteur;
