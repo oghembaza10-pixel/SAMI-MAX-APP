@@ -34,7 +34,7 @@ const tasks = require("../services/desktopTasks");
     let readParams;
     const ownedTask = await tasks.lireMission({
         db: { async query(sql, params) {
-            assert.match(sql, /WHERE id = \\$1 AND user_id = \\$2 AND community_slug = \\$3/);
+            assert.match(sql, /WHERE id = \$1 AND user_id = \$2 AND community_slug = \$3/);
             readParams = params;
             return [{ id: "91", status: "queued" }];
         } },
