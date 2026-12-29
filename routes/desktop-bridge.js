@@ -8,6 +8,7 @@ const db = require("../services/db");
 const workspaceService = require("../services/workspaceService");
 const { sessionValide, autoriserSession } = require("../services/socketAccess");
 const desktop = require("../services/desktopEnrollment");
+const desktopTasks = require("../services/desktopTasks");
 
 const router = express.Router();
 const COMMUNAUTE = String(process.env.COMMUNAUTE_PAR_DEFAUT || "samii").toLowerCase();
@@ -99,6 +100,25 @@ router.post("/exchange", limiterEchange, async (req, res) => {
     }
 });
 
+// Une mission ne peut viser qu'un appareil actif appartenant à cette session.
+router.post("/tasks", requireSession, async (req, res) => {
+    try {
+        const resultat = await desktopTasks.creerMission({
+            db,
+            deviceId: req.body?.deviceId,
+            userId: req.session.userId,
+            workspaceId: req.session.workspaceId || null,
+            communaute: COMMUNAUTE,
+            prompt: req.body?.prompt,
+        });
+        if (!resultat.ok) return res.status(resultat.status).json({ error: resultat.error });
+        res.set("Cache-Control", "no-store").status(201).json({ success: true, task: resultat.task });
+    } catch (err) {
+        console.error("❌ Desktop Bridge : création de mission impossible :", err.message);
+        res.status(500).json({ error: "Création de mission impossible." });
+    }
+});
+
 // Gestion des appareils : toujours limitée au compte et à la communauté de la session.
 router.get("/devices", requireSession, async (req, res) => {
     try {
@@ -122,6 +142,35 @@ router.delete("/devices/:id", requireSession, async (req, res) => {
     } catch (err) {
         console.error("❌ Desktop Bridge : révocation impossible :", err.message);
         res.status(500).json({ error: "Révocation impossible." });
+    }
+});
+
+// Le PC ne reçoit que les missions de son identité vérifiée. Aucun accès shell.
+router.get("/device/tasks/next", requireDevice, async (req, res) => {
+    try {
+        const task = await desktopTasks.prendreMission({ db, device: req.desktopDevice });
+        res.set("Cache-Control", "no-store").json({ success: true, task: task || null });
+    } catch (err) {
+        console.error("❌ Desktop Bridge : récupération de mission impossible :", err.message);
+        res.status(503).json({ error: "File de missions temporairement indisponible." });
+    }
+});
+
+router.post("/device/tasks/:id/result", requireDevice, async (req, res) => {
+    try {
+        const resultat = await desktopTasks.terminerMission({
+            db,
+            device: req.desktopDevice,
+            taskId: req.params.id,
+            ok: req.body?.ok,
+            text: req.body?.text,
+            errorCode: req.body?.errorCode,
+        });
+        if (!resultat.ok) return res.status(resultat.status).json({ error: resultat.error });
+        res.set("Cache-Control", "no-store").json({ success: true, task: resultat.task });
+    } catch (err) {
+        console.error("❌ Desktop Bridge : retour de mission impossible :", err.message);
+        res.status(503).json({ error: "Enregistrement du résultat impossible." });
     }
 });
 
