@@ -9,7 +9,7 @@ function idValide(value) {
 async function creerMission({ db, deviceId, userId, workspaceId = null, communaute, prompt }) {
     if (!idValide(deviceId) || !userId || typeof communaute !== "string"
         || !/^[a-z0-9-]{1,64}$/.test(communaute)
-        || typeof prompt !== "string" || !prompt.trim() || prompt.length > 12000) {
+        || typeof prompt !== "string" || !prompt.trim() || prompt.length > 48000) {
         return { ok: false, status: 400, error: "Mission invalide." };
     }
     const rows = await db.query(
@@ -104,6 +104,22 @@ async function prendreMission({ db, device }) {
     });
 }
 
+async function annulerMission({ db, taskId, userId, workspaceId = null, communaute }) {
+    if (!idValide(taskId) || !userId || typeof communaute !== "string"
+        || !/^[a-z0-9-]{1,64}$/.test(communaute)) return false;
+    const rows = await db.query(
+        `UPDATE desktop_tasks
+            SET status = 'failed', error_code = 'cloud_wait_timeout',
+                completed_at = NOW(), lease_expires_at = NULL, updated_at = NOW()
+          WHERE id = $1 AND user_id = $2 AND community_slug = $3
+            AND workspace_id IS NOT DISTINCT FROM $4
+            AND status IN ('queued', 'leased')
+          RETURNING id`,
+        [String(taskId), userId, communaute, workspaceId],
+    );
+    return rows.length > 0;
+}
+
 async function terminerMission({ db, device, taskId, ok, text: output, errorCode }) {
     if (!idValide(taskId) || !device?.id || typeof ok !== "boolean") {
         return { ok: false, status: 400, error: "Résultat invalide." };
@@ -142,4 +158,4 @@ async function terminerMission({ db, device, taskId, ok, text: output, errorCode
     return { ok: true, task: rows[0] };
 }
 
-module.exports = { creerMission, lireMission, prendreMission, terminerMission };
+module.exports = { creerMission, lireMission, prendreMission, terminerMission, annulerMission };
