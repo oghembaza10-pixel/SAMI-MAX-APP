@@ -78,6 +78,35 @@ const {
         message: "Salut", context: { userId: "u-2" },
     }), null);
 
+    let workspaceSessionUsed = null;
+    const inferenceQG = creerInferenceLocale({
+        db: { async query(q, p) {
+            assert.deepEqual(p, ["ws-session", "u-session", "samii"]);
+            return [{ id: "9", user_id: "u-session", workspace_id: "ws-session" }];
+        } },
+        desktopTasks: {
+            async creerMission(args) {
+                workspaceSessionUsed = args.workspaceId;
+                return { ok: true, task: { id: "19" } };
+            },
+            async lireMission() {
+                return { status: "succeeded", result: { text: '{"decision":"local","reply":"Réponse QG"}' } };
+            },
+        },
+        promptBuilder: async () => "Prompt QG",
+        attendre: async () => {},
+    });
+    const reponseQG = await inferenceQG.repondre({
+        message: "Salut",
+        context: {
+            workspaceId: "workspace-injecté",
+            identite: { userId: "u-session", workspaceId: "ws-session" },
+            audience: "souverain",
+        },
+    });
+    assert.equal(workspaceSessionUsed, "ws-session");
+    assert.equal(reponseQG.text, "Réponse QG");
+
     let workspaceOwnerUsed = null;
     const inferenceWhatsApp = creerInferenceLocale({
         db: { async query(q, p) {
