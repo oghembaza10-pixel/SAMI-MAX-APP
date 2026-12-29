@@ -79,16 +79,20 @@ function creerInferenceLocale({
     async function repondre({ message, context = {}, history = [], useTools = false } = {}) {
         // Pas de partage de calcul entre comptes : un appareil doit appartenir
         // exactement à l'utilisateur ET au QG du tour.
+        const userId = context.userId || context.identite?.userId || null;
+        const sourceExterne = ["whatsapp", "telegram", "instagram", "messenger", "facebook"].includes(context.source);
+        // Le QG prend son workspace dans identite (copié de la session).
+        // Les canaux externes utilisent le workspace résolu par leur webhook.
+        // On ne prend jamais un workspace brut fourni par la page.
+        const workspaceId = context.identite?.workspaceId
+            || (sourceExterne ? context.workspaceId : null);
         if (context.localInference === false || context.audience === "public"
-            || (!context.userId && !context.workspaceId)
+            || (!userId && !workspaceId)
             || typeof message !== "string" || !message.trim()) return null;
         if (context.piece?.base64 || context.piece?.mimeType) return null;
 
         try {
-            const device = await trouverAppareil({
-                userId: context.userId || null,
-                workspaceId: context.workspaceId || null,
-            });
+            const device = await trouverAppareil({ userId, workspaceId });
             if (!device?.id || !device.user_id) return null;
             // Le user_id utilisé pour créer/lire la mission est celui de
             // l'appareil trouvé en base, jamais un identifiant du message client.
@@ -119,7 +123,7 @@ function creerInferenceLocale({
                 db,
                 deviceId: device.id,
                 userId: ownerId,
-                workspaceId: context.workspaceId || null,
+                workspaceId: workspaceId || null,
                 communaute,
                 prompt,
             });
@@ -131,7 +135,7 @@ function creerInferenceLocale({
                     db,
                     taskId: mission.task.id,
                     userId: ownerId,
-                    workspaceId: context.workspaceId || null,
+                    workspaceId: workspaceId || null,
                     communaute,
                 });
                 if (!task) return null;
@@ -152,7 +156,7 @@ function creerInferenceLocale({
                 try {
                     await desktopTasks.annulerMission({
                         db, taskId: mission.task.id, userId: ownerId,
-                        workspaceId: context.workspaceId || null, communaute,
+                        workspaceId: workspaceId || null, communaute,
                     });
                 } catch { /* l'expiration locale ne doit jamais casser le chat */ }
             }
