@@ -159,7 +159,7 @@ async function verifierJeton({ db, token, communaute, workspaceService }) {
         || !communauteValide(communaute)) return null;
     const rows = await db.query(
         `SELECT d.id, d.user_id, d.workspace_id, d.community_slug,
-                d.device_name, d.capabilities
+                d.device_name, d.capabilities, u.email, u.type_compte
            FROM desktop_devices d
            JOIN utilisateurs u ON u.id = d.user_id
           WHERE d.token_hash = $1
