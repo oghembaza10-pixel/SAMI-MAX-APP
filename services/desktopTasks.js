@@ -32,6 +32,20 @@ async function creerMission({ db, deviceId, userId, workspaceId = null, communau
     return { ok: true, task: rows[0] };
 }
 
+async function lireMission({ db, taskId, userId, workspaceId = null, communaute }) {
+    if (!idValide(taskId) || !userId || typeof communaute !== "string"
+        || !/^[a-z0-9-]{1,64}$/.test(communaute)) return null;
+    const rows = await db.query(
+        `SELECT id, status, result, error_code, created_at, started_at, completed_at
+           FROM desktop_tasks
+          WHERE id = $1 AND user_id = $2 AND community_slug = $3
+            AND workspace_id IS NOT DISTINCT FROM $4
+          LIMIT 1`,
+        [String(taskId), userId, communaute, workspaceId],
+    );
+    return rows[0] || null;
+}
+
 async function prendreMission({ db, device }) {
     if (!device?.id || !device.user_id || !device.community_slug) return null;
     return db.transaction(async (q) => {
@@ -128,4 +142,4 @@ async function terminerMission({ db, device, taskId, ok, text: output, errorCode
     return { ok: true, task: rows[0] };
 }
 
-module.exports = { creerMission, prendreMission, terminerMission };
+module.exports = { creerMission, lireMission, prendreMission, terminerMission };
