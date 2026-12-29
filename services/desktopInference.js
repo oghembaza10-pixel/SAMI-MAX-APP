@@ -47,41 +47,52 @@ function creerInferenceLocale({
     attendre = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     maintenant = () => Date.now(),
 } = {}) {
-    async function trouverAppareil({ userId, workspaceId }) {
-        if (!userId) return null;
+    async function trouverAppareil({ userId = null, workspaceId = null }) {
+        // Pour les chats externes (WhatsApp/Telegram), le propriétaire est
+        // résolu par le workspace fourni par l'intégration côté serveur.
+        // Pour un chat sans workspace, l'identité vient de la session.
+        if (!userId && !workspaceId) return null;
         const rows = await db.query(
-            `SELECT d.id
+            `SELECT d.id, d.user_id, d.workspace_id
                FROM desktop_devices d
                JOIN utilisateurs u ON u.id = d.user_id
-              WHERE d.user_id = $1
-                AND d.workspace_id IS NOT DISTINCT FROM $2
-                AND d.community_slug = $3
+              WHERE d.community_slug = $3
                 AND d.revoked_at IS NULL
                 AND d.created_at > NOW() - INTERVAL '90 days'
                 AND d.last_seen_at > NOW() - INTERVAL '90 seconds'
                 AND u.actif = TRUE
                 AND COALESCE(u.statut_acces, 'actif') = 'actif'
                 AND COALESCE(u.communaute, 'samii') = $3
+                AND (
+                    ($1::text IS NOT NULL AND d.workspace_id = $1)
+                    OR
+                    ($1::text IS NULL AND d.workspace_id IS NULL AND d.user_id = $2)
+                )
+                AND ($2::text IS NULL OR d.user_id = $2)
               ORDER BY d.last_seen_at DESC, d.id DESC
               LIMIT 1`,
-            [userId, workspaceId || null, communaute],
+            [workspaceId || null, userId || null, communaute],
         );
-        return rows[0]?.id || null;
+        return rows[0] || null;
     }
 
     async function repondre({ message, context = {}, history = [], useTools = false } = {}) {
         // Pas de partage de calcul entre comptes : un appareil doit appartenir
         // exactement à l'utilisateur ET au QG du tour.
         if (context.localInference === false || context.audience === "public"
-            || !context.userId || typeof message !== "string" || !message.trim()) return null;
+            || (!context.userId && !context.workspaceId)
+            || typeof message !== "string" || !message.trim()) return null;
         if (context.piece?.base64 || context.piece?.mimeType) return null;
 
         try {
-            const deviceId = await trouverAppareil({
-                userId: context.userId,
+            const device = await trouverAppareil({
+                userId: context.userId || null,
                 workspaceId: context.workspaceId || null,
             });
-            if (!deviceId) return null;
+            if (!device?.id || !device.user_id) return null;
+            // Le user_id utilisé pour créer/lire la mission est celui de
+            // l'appareil trouvé en base, jamais un identifiant du message client.
+            const ownerId = device.user_id;
 
             const systemPrompt = await promptBuilder(message, context);
             const hist = historiqueCompact(history);
@@ -106,8 +117,8 @@ function creerInferenceLocale({
 
             const mission = await desktopTasks.creerMission({
                 db,
-                deviceId,
-                userId: context.userId,
+                deviceId: device.id,
+                userId: ownerId,
                 workspaceId: context.workspaceId || null,
                 communaute,
                 prompt,
@@ -119,7 +130,7 @@ function creerInferenceLocale({
                 const task = await desktopTasks.lireMission({
                     db,
                     taskId: mission.task.id,
-                    userId: context.userId,
+                    userId: ownerId,
                     workspaceId: context.workspaceId || null,
                     communaute,
                 });
@@ -140,7 +151,7 @@ function creerInferenceLocale({
             if (typeof desktopTasks.annulerMission === "function") {
                 try {
                     await desktopTasks.annulerMission({
-                        db, taskId: mission.task.id, userId: context.userId,
+                        db, taskId: mission.task.id, userId: ownerId,
                         workspaceId: context.workspaceId || null, communaute,
                     });
                 } catch { /* l'expiration locale ne doit jamais casser le chat */ }
