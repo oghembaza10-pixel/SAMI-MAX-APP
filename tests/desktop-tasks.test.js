@@ -23,6 +23,8 @@ const tasks = require("../services/desktopTasks");
     assert.equal(created.ok, true);
     assert.match(createSql, /d\.revoked_at IS NULL/);
     assert.match(createSql, /d\.workspace_id IS NOT DISTINCT FROM \$4/);
+    assert.match(createSql, /active\.status IN \('queued', 'leased'\)/);
+    assert.match(createSql, /recent\.created_at > NOW\(\) - INTERVAL '15 minutes'/);
     assert.deepEqual(createParams, ["42", "u-1", "samii", "ws-1", "Réponds en français."]);
 
     const badId = await tasks.creerMission({
