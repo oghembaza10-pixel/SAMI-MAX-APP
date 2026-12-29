@@ -4,13 +4,15 @@
 
 Processus séparé installé sur le PC Windows de l'utilisateur. Il ne remplace pas SAMII Cloud et ne modifie pas le serveur Render. Il expose les capacités locales uniquement à SAMII après enrôlement explicite de l'appareil.
 
-## Architecture cible
+## Architecture en place
 
-- SAMII Cloud reste l'autorité : identité, utilisateurs, espaces, permissions, missions et journal d'audit.
-- Le Bridge initie lui-même une connexion sortante TLS vers SAMII Cloud. Aucun port entrant n'est ouvert sur le PC.
-- Ollama reste lié à l'interface locale (127.0.0.1:11434) et n'est jamais exposé directement sur Internet.
-- Le navigateur est automatisé en priorité par Playwright, dans un profil dédié et isolé. Le contrôle global du bureau est exclu de la première version.
-- Le Bridge ne lit aucun fichier personnel par défaut.
+- SAMII Cloud reste l'autorité : identité, utilisateurs, espaces, permissions et file de missions.
+- Le Bridge initie une connexion HTTPS sortante vers SAMII Cloud ; aucun port entrant n'est ouvert sur le PC.
+- Ollama reste lié à `127.0.0.1:11434) et n'est jamais exposé sur Internet.
+- Le planner commun essaie Qwen local en premier pour les conversations textuelles. Si le PC n'est pas enrôlé/en ligne, si la réponse locale est incertaine ou si la demande exige un outil, une recherche ou une vision, le tour revient à Gemini.
+- Les canaux qui utilisent le planner partagent cette règle : QG, Jarvis, WhatsApp, Telegram et autres intégrations raccordées au même cerveau.
+- Chaque appareil ne traite que les missions de son propre compte et de son QG. Un client sans appareil local actif reste servi par le moteur Cloud.
+- Le navigateur, les fichiers personnels et le contrôle global du bureau ne sont pas activés.
 
 ## Contrat de sécurité obligatoire
 
@@ -42,6 +44,18 @@ Le dépôt SAMII demande de ne pas modifier index.js, package.json, le schéma S
 4. Ajouter Playwright dans un profil isolé et des capacités restreintes.
 5. Ajouter l'endpoint cloud dans une branche séparée après audit des middlewares d'authentification, du cloisonnement par communauté et des journaux.
 6. Tester les révocations, les tentatives de rejeu, les permissions refusées, les coupures réseau et les mises à jour.
+
+## Démarrage du connecteur Cloud Windows
+
+Prérequis : Node.js 22, Ollama démarré sur le PC et le modèle `qwen3:4b` installé.
+
+1. Depuis une session SAMII authentifiée, créer un code d'enrôlement via `POST /desktop-bridge/enrollments` avec `deviceName`. Le code est à usage unique et expire après cinq minutes.
+2. Dans PowerShell, définir temporairement `SAMII_CLOUD_URL` avec l'URL HTTPS de SAMII et `SAMII_ENROLLMENT_CODE` avec le code reçu.
+3. Lancer `node desktop-bridge/agent.js`. Le Bridge échange le code, chiffre le jeton appareil avec DPAPI dans le profil Windows, puis interroge la file Cloud.
+4. Le jeton n'est jamais écrit en clair dans le dépôt ni dans un fichier de configuration. Il est lié au compte Windows courant.
+5. Pour arrêter : `Ctrl+C). Une révocation dans SAMII bloque le prochain polling. Le jeton a une durée de vie de 90 jours ; un nouvel enrôlement sera nécessaire après expiration ou révocation.
+
+Le PC ne reçoit que des missions `llm.generate`. Il n'exécute aucune commande shell reçue du Cloud. Le connecteur ne peut traiter qu'une génération à la fois et applique un délai maximal local.
 
 ## Tests automatisés
 
