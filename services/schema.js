@@ -1790,6 +1790,8 @@ const BLOCS = [
                 WHERE status = 'leased'`,
             `CREATE INDEX IF NOT EXISTS idx_desktop_tasks_user
                 ON desktop_tasks (community_slug, user_id, created_at DESC)`,
+            `CREATE INDEX IF NOT EXISTS idx_desktop_tasks_device_recent
+                ON desktop_tasks (device_id, created_at DESC)`,
         ],
     },
 ];
