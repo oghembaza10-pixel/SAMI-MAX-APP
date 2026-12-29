@@ -85,6 +85,7 @@ function creerInferenceLocale({
         // Les canaux externes utilisent le workspace résolu par leur webhook.
         // On ne prend jamais un workspace brut fourni par la page.
         const workspaceId = context.identite?.workspaceId
+            || (context.userId && context.workspaceId ? context.workspaceId : null)
             || (sourceExterne ? context.workspaceId : null);
         if (context.localInference === false || context.audience === "public"
             || (!userId && !workspaceId)
