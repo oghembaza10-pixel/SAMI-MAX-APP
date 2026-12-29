@@ -178,7 +178,7 @@ function normaliserUrlCloud(value) {
     try { url = new URL(String(value || "")); } catch { return null; }
     const local = ["localhost", "127.0.0.1"].includes(url.hostname);
     if (url.protocol !== "https:" && !(local && url.protocol === "http:")) return null;
-    return url.toString().replace(/\\/+$/, "");
+    return url.toString().replace(/\/+$/, "");
 }
 
 function creerConnecteurCloud({
@@ -260,7 +260,7 @@ function creerConnecteurCloud({
     }
 
     async function traiterMission(task) {
-        if (!task || !/^\\d{1,18}$/.test(String(task.id || ""))) {
+        if (!task || !/^\d{1,18}$/.test(String(task.id || ""))) {
             throw new Error("Mission Cloud invalide.");
         }
         if (task.task_type !== "llm.generate" || typeof task.payload?.prompt !== "string"
