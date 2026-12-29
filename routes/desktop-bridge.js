@@ -29,6 +29,22 @@ const limiterEchange = rateLimit({
     message: { error: "Trop de tentatives. Réessaie dans quelques minutes." },
 });
 
+const limiterMissions = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Trop de missions créées. Réessaie dans quelques minutes." },
+});
+
+const limiterPolling = rateLimit({
+    windowMs: 60 * 1000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Trop de demandes de missions." },
+});
+
 function requireSession(req, res, next) {
     if (!sessionValide(req.session)) return res.status(401).json({ error: "Non connecté." });
     autoriserSession(req.session, { db, communaute: COMMUNAUTE })
@@ -101,7 +117,7 @@ router.post("/exchange", limiterEchange, async (req, res) => {
 });
 
 // Une mission ne peut viser qu'un appareil actif appartenant à cette session.
-router.post("/tasks", requireSession, async (req, res) => {
+router.post("/tasks", requireSession, limiterMissions, async (req, res) => {
     try {
         const resultat = await desktopTasks.creerMission({
             db,
@@ -163,7 +179,7 @@ router.delete("/devices/:id", requireSession, async (req, res) => {
 });
 
 // Le PC ne reçoit que les missions de son identité vérifiée. Aucun accès shell.
-router.get("/device/tasks/next", requireDevice, async (req, res) => {
+router.get("/device/tasks/next", requireDevice, limiterPolling, async (req, res) => {
     try {
         const task = await desktopTasks.prendreMission({ db, device: req.desktopDevice });
         res.set("Cache-Control", "no-store").json({ success: true, task: task || null });
