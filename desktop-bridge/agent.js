@@ -177,6 +177,7 @@ function normaliserUrlCloud(value) {
     let url;
     try { url = new URL(String(value || "")); } catch { return null; }
     const local = ["localhost", "127.0.0.1"].includes(url.hostname);
+    if (url.username || url.password || url.search || url.hash || !["", "/"].includes(url.pathname)) return null;
     if (url.protocol !== "https:" && !(local && url.protocol === "http:")) return null;
     return url.toString().replace(/\/+$/, "");
 }
