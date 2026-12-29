@@ -10,8 +10,8 @@ const HOST = "127.0.0.1";
 const PORT = 43127;
 const OLLAMA_URL = "http://127.0.0.1:11434/api/generate";
 const MODEL = "qwen3:4b";
-const MAX_BODY = 16 * 1024;
-const MAX_PROMPT = 12_000;
+const MAX_BODY = 56 * 1024;
+const MAX_PROMPT = 48_000;
 const TIMEOUT_MS = 90_000;
 const FRENCH_SYSTEM = "Tu es un agent local de SAMII. Réponds en français, clairement et précisément. Tu ne prétends jamais avoir exécuté une action externe.";
 
@@ -108,7 +108,7 @@ function creerBridge({ fetchImpl = global.fetch, token = crypto.randomBytes(32).
         if (!body || typeof body.prompt !== "string" || !body.prompt.trim()) {
             return reponse(res, 400, { error: "Le champ prompt est obligatoire." });
         }
-        if (body.prompt.length > MAX_PROMPT) return reponse(res, 413, { error: "Prompt limité à 12 000 caractères." });
+        if (body.prompt.length > MAX_PROMPT) return reponse(res, 413, { error: "Prompt limité à 48 000 caractères." });
 
         const maintenant = Date.now();
         dernieresRequetes = dernieresRequetes.filter((t) => maintenant - t < 60_000);
@@ -128,6 +128,7 @@ function creerBridge({ fetchImpl = global.fetch, token = crypto.randomBytes(32).
                         model: MODEL,
                         prompt: body.prompt,
                         system: FRENCH_SYSTEM,
+                        format: "json",
                         stream: false,
                     }),
                     signal: controller.signal,
