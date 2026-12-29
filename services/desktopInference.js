@@ -137,10 +137,14 @@ function creerInferenceLocale({
                 await attendre(pollMs);
             }
 
-            await desktopTasks.annulerMission?.({
-                db, taskId: mission.task.id, userId: context.userId,
-                workspaceId: context.workspaceId || null, communaute,
-            }).catch(() => {});
+            if (typeof desktopTasks.annulerMission === "function") {
+                try {
+                    await desktopTasks.annulerMission({
+                        db, taskId: mission.task.id, userId: context.userId,
+                        workspaceId: context.workspaceId || null, communaute,
+                    });
+                } catch { /* l'expiration locale ne doit jamais casser le chat */ }
+            }
             return null;
         } catch (err) {
             console.warn("⚠️ Qwen local indisponible, relais Gemini :", err.message);
