@@ -60,7 +60,7 @@ const {
     assert.deepEqual(params, ["ws-1", "u-1", "samii"]);
     assert.match(missionPrompt, /Prompt SAMII/);
     assert.match(missionPrompt, /HISTORIQUE RÉCENT/);
-    assert.match(missionPrompt, /En cas de doute, délègue à Gemini/);
+    assert.match(missionPrompt, /Aucun outil n'est autorisé sur ce tour/);
 
     let appelsDb = 0;
     const sansIdentite = creerInferenceLocale({
