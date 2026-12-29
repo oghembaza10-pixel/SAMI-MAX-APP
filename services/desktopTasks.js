@@ -38,11 +38,14 @@ async function prendreMission({ db, device }) {
         // Verrouille l'appareil : une révocation concurrente attend la fin
         // de cette transaction et aucun nouveau travail ne lui est attribué.
         const appareils = await q(
-            `SELECT id FROM desktop_devices
-              WHERE id = $1 AND user_id = $2 AND community_slug = $3
-                AND workspace_id IS NOT DISTINCT FROM $4 AND revoked_at IS NULL
-                AND created_at > NOW() - INTERVAL '90 days'
-              FOR UPDATE`,
+            `SELECT d.id FROM desktop_devices d
+              JOIN utilisateurs u ON u.id = d.user_id
+              WHERE d.id = $1 AND d.user_id = $2 AND d.community_slug = $3
+                AND d.workspace_id IS NOT DISTINCT FROM $4 AND d.revoked_at IS NULL
+                AND d.created_at > NOW() - INTERVAL '90 days'
+                AND u.actif = TRUE
+                AND COALESCE(u.statut_acces, 'actif') = 'actif'
+              FOR UPDATE OF d`,
             [device.id, device.user_id, device.community_slug, device.workspace_id || null],
         );
         if (!appareils.length) return null;
@@ -68,7 +71,7 @@ async function prendreMission({ db, device }) {
                 AND workspace_id IS NOT DISTINCT FROM $4
                 AND status = 'queued' AND available_at <= NOW()
               ORDER BY created_at ASC, id ASC
-              FOR UPDATE SKIP LOCKED LIMIT 1`,
+              LIMIT 1 FOR UPDATE SKIP LOCKED`,
             [device.id, device.user_id, device.community_slug, device.workspace_id || null],
         );
         if (!missions.length) return null;
