@@ -685,6 +685,8 @@ app.use("/autopost",  require("./routes/autopost"));
 app.use("/livreur",    require("./routes/livreur"));
 app.use("/livraisons", require("./routes/livraisons"));
 app.use("/verification", require("./routes/verification"));
+// Pont local SAMII : enrôlement et identité des appareils, fermé chez les partenaires.
+app.use("/desktop-bridge", require("./routes/desktop-bridge"));
 
 // ══════════════════════════════════════════════════════
 // ROUTES — Vitrine (public)
