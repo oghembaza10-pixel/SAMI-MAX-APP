@@ -119,6 +119,23 @@ router.post("/tasks", requireSession, async (req, res) => {
     }
 });
 
+router.get("/tasks/:id", requireSession, async (req, res) => {
+    try {
+        const task = await desktopTasks.lireMission({
+            db,
+            taskId: req.params.id,
+            userId: req.session.userId,
+            workspaceId: req.session.workspaceId || null,
+            communaute: COMMUNAUTE,
+        });
+        if (!task) return res.status(404).json({ error: "Mission introuvable." });
+        res.set("Cache-Control", "no-store").json({ success: true, task });
+    } catch (err) {
+        console.error("❌ Desktop Bridge : lecture de mission impossible :", err.message);
+        res.status(500).json({ error: "Lecture de mission impossible." });
+    }
+});
+
 // Gestion des appareils : toujours limitée au compte et à la communauté de la session.
 router.get("/devices", requireSession, async (req, res) => {
     try {
