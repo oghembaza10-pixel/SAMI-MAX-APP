@@ -3,7 +3,7 @@
 // File de missions du Desktop Bridge. L'identité et le périmètre viennent
 // exclusivement de l'appareil vérifié côté serveur, jamais du payload PC.
 function idValide(value) {
-    return /^\\d{1,18}$/.test(String(value || ""));
+    return /^\d{1,18}$/.test(String(value || ""));
 }
 
 async function creerMission({ db, deviceId, userId, workspaceId = null, communaute, prompt }) {
