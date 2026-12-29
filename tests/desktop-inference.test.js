@@ -24,7 +24,7 @@ const {
     let missionPrompt = "";
     const db = { async query(q, p) {
         sql = q; params = p;
-        return [{ id: "7" }];
+        return [{ id: "7", user_id: "u-1", workspace_id: "ws-1" }];
     } };
     const desktopTasks = {
         async creerMission(args) {
@@ -57,7 +57,7 @@ const {
     assert.equal(result.text, "Réponse Qwen");
     assert.match(sql, /d\.workspace_id IS NOT DISTINCT FROM \$2/);
     assert.match(sql, /d\.last_seen_at > NOW\(\) - INTERVAL '90 seconds'/);
-    assert.deepEqual(params, ["u-1", "ws-1", "samii"]);
+    assert.deepEqual(params, ["ws-1", "u-1", "samii"]);
     assert.match(missionPrompt, /Prompt SAMII/);
     assert.match(missionPrompt, /HISTORIQUE RÉCENT/);
     assert.match(missionPrompt, /En cas de doute, délègue à Gemini/);
@@ -77,6 +77,33 @@ const {
     assert.equal(await appareilAbsent.repondre({
         message: "Salut", context: { userId: "u-2" },
     }), null);
+
+    let workspaceOwnerUsed = null;
+    const inferenceWhatsApp = creerInferenceLocale({
+        db: { async query(q, p) {
+            assert.deepEqual(p, ["ws-client", null, "samii"]);
+            return [{ id: "8", user_id: "owner-8", workspace_id: "ws-client" }];
+        } },
+        desktopTasks: {
+            async creerMission(args) {
+                workspaceOwnerUsed = args.userId;
+                assert.equal(args.workspaceId, "ws-client");
+                return { ok: true, task: { id: "18" } };
+            },
+            async lireMission() {
+                return { status: "succeeded", result: { text: '{"decision":"local","reply":"Bonjour du Qwen"}' } };
+            },
+        },
+        promptBuilder: async () => "Prompt client",
+        attendre: async () => {},
+    });
+    const reponseWhatsApp = await inferenceWhatsApp.repondre({
+        message: "Bonjour",
+        context: { workspaceId: "ws-client", audience: "client", source: "whatsapp" },
+        useTools: true,
+    });
+    assert.equal(workspaceOwnerUsed, "owner-8");
+    assert.equal(reponseWhatsApp.text, "Bonjour du Qwen");
 
     const delegation = creerInferenceLocale({
         db, desktopTasks: {
