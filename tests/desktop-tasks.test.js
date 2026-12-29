@@ -36,7 +36,7 @@ const tasks = require("../services/desktopTasks");
         db: { async transaction(work) {
             return work(async (sql, params) => {
                 calls.push({ sql, params });
-                if (sql.includes("SELECT id FROM desktop_devices")) return [{ id: 42 }];
+                if (sql.includes("SELECT d.id FROM desktop_devices")) return [{ id: 42 }];
                 if (sql.includes("SELECT id, task_type, payload")) {
                     return [{ id: "91", task_type: "llm.generate", payload: { prompt: "Bonjour" } }];
                 }
