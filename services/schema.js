@@ -1785,6 +1785,9 @@ const BLOCS = [
             `CREATE INDEX IF NOT EXISTS idx_desktop_tasks_queue
                 ON desktop_tasks (device_id, available_at, created_at)
                 WHERE status = 'queued'`,
+            `CREATE UNIQUE INDEX IF NOT EXISTS idx_desktop_tasks_one_active_per_device
+                ON desktop_tasks (device_id)
+                WHERE status IN ('queued', 'leased')`,
             `CREATE INDEX IF NOT EXISTS idx_desktop_tasks_lease
                 ON desktop_tasks (lease_expires_at)
                 WHERE status = 'leased'`,
