@@ -7,6 +7,7 @@ const google = require("../services/google");
 const commerceEngine = require("../engines/commerceEngine");
 const factureService = require("../services/factureService");
 const compteurIA = require("../services/compteurIA");
+const inferenceLocale = require("../services/desktopInference");
 
 // ── CONVERSATION OU GÉNÉRATION ? ─────────────────────────────────────────
 //
@@ -1041,6 +1042,14 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
             // disciplinés que Gemini sur le function calling) peut déclencher
             // ces outils hors contexte, avec des valeurs inventées.
             const useTools = context.allowActions !== false && context.audience !== "souverain";
+            // Le cerveau local est essayé en premier pour CHAQUE canal qui
+            // passe par le planner. Il délègue à Gemini dès qu’un outil ou une
+            // capacité distante est nécessaire, ou si le PC n’est pas en ligne.
+            const localResult = await inferenceLocale.repondre({ message, context, history, useTools });
+            if (localResult) {
+                if (bilan) Object.assign(bilan, this.__bilan(localResult));
+                return localResult.text;
+            }
             const result = await gemini.chat({ message, context: tourDeConversation(context), useTools, history });
             // Qui a répondu, et avec quelles capacités. Posé AVANT toute
             // branche : un tour servi par un relais privé de ses outils doit
@@ -1138,6 +1147,14 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
     async askFlux(message, context = {}, history = [], journal = null, onMorceau = null, onReprise = null, bilan = null) {
         try {
             const useTools = context.allowActions !== false && context.audience !== "souverain";
+            // Même priorité locale dans le chat en flux ; Qwen livre sa réponse
+            // complète, puis le relais Gemini reprend si la demande le requiert.
+            const localResult = await inferenceLocale.repondre({ message, context, history, useTools });
+            if (localResult) {
+                if (bilan) Object.assign(bilan, this.__bilan(localResult));
+                if (typeof onMorceau === "function") onMorceau(localResult.text);
+                return localResult.text;
+            }
             const result = await gemini.chatFlux({ message, context: tourDeConversation(context), useTools, history }, onMorceau, onReprise);
             // Même relevé qu'au chemin d'un bloc, pour la même raison : les
             // deux transports doivent rendre le même bilan, sinon la même
