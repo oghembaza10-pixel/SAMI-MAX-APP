@@ -1,66 +1,46 @@
-# SAMII Desktop Bridge — conception initiale
+# SAMII Desktop Bridge
 
-## Rôle
+## Fonctionnement
 
-Processus séparé installé sur le PC Windows de l'utilisateur. Il ne remplace pas SAMII Cloud et ne modifie pas le serveur Render. Il expose les capacités locales uniquement à SAMII après enrôlement explicite de l'appareil.
+Le Bridge est un processus Node.js lancé sur le PC Windows. Il relie SAMII Cloud à Ollama local, sans exposer Ollama sur Internet.
 
-## Architecture en place
+- Le PC ouvre uniquement une connexion HTTPS sortante vers SAMII Cloud.
+- Ollama reste accessible uniquement sur `127.0.0.1:11434`.
+- Le planner commun essaie Qwen local en premier pour les tours textuels lorsque l'appareil actif appartient au compte et au QG concernés.
+- Cette priorité est commune aux canaux qui passent par le planner : QG, Jarvis, WhatsApp, Telegram et autres intégrations.
+- Si le PC est hors ligne, non enrôlé, si Qwen est incertain ou si la demande nécessite une action, un outil, une donnée externe, une recherche Web ou la vision, SAMII délègue à Gemini.
+- Un compte sans appareil local actif continue d'utiliser le moteur Cloud.
 
-- SAMII Cloud reste l'autorité : identité, utilisateurs, espaces, permissions et file de missions.
-- Le Bridge initie une connexion HTTPS sortante vers SAMII Cloud ; aucun port entrant n'est ouvert sur le PC.
-- Ollama reste lié à `127.0.0.1:11434) et n'est jamais exposé sur Internet.
-- Le planner commun essaie Qwen local en premier pour les conversations textuelles. Si le PC n'est pas enrôlé/en ligne, si la réponse locale est incertaine ou si la demande exige un outil, une recherche ou une vision, le tour revient à Gemini.
-- Les canaux qui utilisent le planner partagent cette règle : QG, Jarvis, WhatsApp, Telegram et autres intégrations raccordées au même cerveau.
-- Chaque appareil ne traite que les missions de son propre compte et de son QG. Un client sans appareil local actif reste servi par le moteur Cloud.
-- Le navigateur, les fichiers personnels et le contrôle global du bureau ne sont pas activés.
+## Sécurité
 
-## Contrat de sécurité obligatoire
+1. Enrôlement depuis une session SAMII authentifiée, par code à usage unique valable cinq minutes.
+2. Jeton distinct par appareil, stocké chiffré par DPAPI Windows et révocable depuis SAMII.
+3. HTTPS obligatoire pour les serveurs distants ; HTTP n'est accepté que pour les tests sur localhost.
+4. Le Cloud ne peut envoyer que des missions `llm.generate` avec un prompt limité. Aucun shell, aucune commande arbitraire, aucun accès général au disque.
+5. Les missions sont cloisonnées par utilisateur, QG, communauté et appareil.
+6. Le Bridge traite une génération à la fois, avec un délai maximal local.
+7. Un jeton révoqué est effacé lorsque le Cloud le refuse. Un jeton expiré après 90 jours nécessite un nouvel enrôlement.
 
-1. Enrôlement par code à usage unique, à durée courte, confirmé depuis une session SAMII authentifiée.
-2. Jeton propre à chaque appareil, révocable depuis SAMII ; stockage Windows protégé (Credential Manager/DPAPI), jamais dans le dépôt.
-3. Connexion sortante uniquement, TLS obligatoire, validation stricte du serveur et renouvellement des jetons.
-4. Liste blanche de capacités et de chemins ; aucun shell arbitraire, aucune exécution de commande reçue du cloud.
-5. Autorisation explicite avant envoi de messages, paiement, suppression, publication ou toute action irréversible.
-6. Journal local minimal et journal cloud des actions, sans enregistrer les secrets ni le contenu privé inutile.
-7. Limites de taille, durée, fréquence et concurrence ; arrêt d'urgence local.
-8. Refus par défaut si l'appareil est révoqué, si la permission manque ou si le serveur n'est pas joignable.
+## Démarrage sur Windows
 
-## Capacités de la première version
+Prérequis : Node.js 22, Ollama démarré et le modèle `qwen3:4b` installé.
 
-- device.health : état du Bridge, version et disponibilité d'Ollama ; aucune donnée personnelle.
-- llm.generate : demande locale à Ollama avec modèle autorisé, délai maximal et taille de prompt limitée.
-- browser.open et browser.navigate : navigation Playwright dans un profil SAMII dédié, sans accès aux mots de passe du navigateur personnel.
-- Aucune commande terminal, aucun accès général au disque, aucun clic global sur le bureau dans cette première version.
-
-## Dépendances et contraintes du dépôt
-
-Le dépôt SAMII demande de ne pas modifier index.js, package.json, le schéma SQL ou les variables d'environnement sans accord explicite. Le Bridge est donc conçu comme un projet autonome, sous desktop-bridge/, avec ses propres dépendances et son propre cycle de tests. L'intégration cloud attendra un endpoint dédié et audité côté SAMII.
-
-## Étapes de réalisation
-
-1. Définir le protocole cloud (enrôlement, heartbeat, révocation, messages signés).
-2. Implémenter le service Windows local et son stockage de jeton.
-3. Ajouter le client Ollama local, avec vérification de disponibilité et limites.
-4. Ajouter Playwright dans un profil isolé et des capacités restreintes.
-5. Ajouter l'endpoint cloud dans une branche séparée après audit des middlewares d'authentification, du cloisonnement par communauté et des journaux.
-6. Tester les révocations, les tentatives de rejeu, les permissions refusées, les coupures réseau et les mises à jour.
-
-## Démarrage du connecteur Cloud Windows
-
-Prérequis : Node.js 22, Ollama démarré sur le PC et le modèle `qwen3:4b` installé.
-
-1. Depuis une session SAMII authentifiée, créer un code d'enrôlement via `POST /desktop-bridge/enrollments` avec `deviceName`. Le code est à usage unique et expire après cinq minutes.
+1. Depuis une session SAMII authentifiée, créer un code avec `POST /desktop-bridge/enrollments` et le champ `deviceName`.
 2. Dans PowerShell, définir temporairement `SAMII_CLOUD_URL` avec l'URL HTTPS de SAMII et `SAMII_ENROLLMENT_CODE` avec le code reçu.
-3. Lancer `node desktop-bridge/agent.js`. Le Bridge échange le code, chiffre le jeton appareil avec DPAPI dans le profil Windows, puis interroge la file Cloud.
-4. Le jeton n'est jamais écrit en clair dans le dépôt ni dans un fichier de configuration. Il est lié au compte Windows courant.
-5. Pour arrêter : `Ctrl+C). Une révocation dans SAMII bloque le prochain polling. Le jeton a une durée de vie de 90 jours ; un nouvel enrôlement sera nécessaire après expiration ou révocation.
+3. Lancer `node desktop-bridge/agent.js`.
+4. Le Bridge échange le code, chiffre le jeton avec DPAPI dans le profil Windows, puis commence le polling Cloud.
+5. Arrêter avec `Ctrl+C`. Aucun port entrant n'est nécessaire.
 
-Le PC ne reçoit que des missions `llm.generate`. Il n'exécute aucune commande shell reçue du Cloud. Le connecteur ne peut traiter qu'une génération à la fois et applique un délai maximal local.
+Le jeton n'est pas écrit en clair dans le dépôt ou dans un fichier de configuration. Le code d'enrôlement est à usage unique.
 
-## Tests automatisés
+## Limites actuelles
 
-Le workflow `.github/workflows/desktop-bridge.yml` exécute les vérifications de syntaxe Node.js 22 puis `node desktop-bridge/agent.test.js` à chaque modification du runtime. La fusion de ce workflow dans `OG.LABO` permet maintenant de déclencher ces tests sur cette demande de fusion.
+- Seule la capacité `llm.generate` est active.
+- Pas de navigation Playwright, pas d'accès aux fichiers personnels et pas de contrôle global du bureau.
+- Le flux local renvoie une réponse complète, pas des tokens en streaming.
+- Les tours qui nécessitent des outils ou des capacités distantes sont traités par Gemini.
+- Le connecteur Windows doit être lancé sur chaque appareil qui doit fournir son propre calcul local.
 
-## Non-objectifs
+## Tests
 
-Pas de prise de contrôle invisible du PC, pas d'accès distant général, pas d'exposition publique d'Ollama, pas de déploiement automatique sur Render.
+Le workflow `.github/workflows/desktop-bridge.yml` vérifie la syntaxe et les protections du runtime. La suite `desktop-bridge-cloud.test.js` couvre aussi le polling sortant et le retour d'une mission simulée. La suite `desktop-inference.test.js` couvre le routage Qwen puis la délégation à Gemini.
