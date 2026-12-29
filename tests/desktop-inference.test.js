@@ -55,7 +55,8 @@ const {
     });
     assert.equal(result.provider, "ollama-local");
     assert.equal(result.text, "Réponse Qwen");
-    assert.match(sql, /d\.workspace_id IS NOT DISTINCT FROM \$2/);
+    assert.match(sql, /d\.workspace_id = \$1/);
+    assert.match(sql, /d\.user_id = \$2/);
     assert.match(sql, /d\.last_seen_at > NOW\(\) - INTERVAL '90 seconds'/);
     assert.deepEqual(params, ["ws-1", "u-1", "samii"]);
     assert.match(missionPrompt, /Prompt SAMII/);
