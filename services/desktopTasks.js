@@ -110,11 +110,14 @@ async function terminerMission({ db, device, taskId, ok, text: output, errorCode
             AND t.status = 'leased' AND t.lease_expires_at > NOW()
             AND EXISTS (
                 SELECT 1 FROM desktop_devices d
+                 JOIN utilisateurs u ON u.id = d.user_id
                  WHERE d.id = t.device_id AND d.user_id = t.user_id
                    AND d.community_slug = t.community_slug
                    AND d.workspace_id IS NOT DISTINCT FROM t.workspace_id
                    AND d.revoked_at IS NULL
                    AND d.created_at > NOW() - INTERVAL '90 days'
+                   AND u.actif = TRUE
+                   AND COALESCE(u.statut_acces, 'actif') = 'actif'
             )
           RETURNING t.id, t.status, t.completed_at`,
         [String(taskId), device.id, device.user_id, device.community_slug,
