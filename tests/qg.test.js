@@ -742,6 +742,8 @@ function marque(html) {
         // sont pas à elle : la porte les ferme sur son domaine, et le
         // routeur exige en plus le fondateur.
         "/social": false,
+        // Le pont du PC appartient à OG Technology ; la porte le ferme chez les partenaires.
+        "/desktop-bridge": false,
         // La porte « Vendre » d'OG Marketplace : photos qui deviennent une
         // annonce. Déclarée à NOUS, et pas par prudence — publier une
         // annonce engage un vendeur devant un acheteur, avec un prix et une
