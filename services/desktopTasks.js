@@ -25,6 +25,16 @@ async function creerMission({ db, deviceId, userId, workspaceId = null, communau
             AND d.created_at > NOW() - INTERVAL '90 days'
             AND u.actif = TRUE
             AND COALESCE(u.statut_acces, 'actif') = 'actif'
+            AND NOT EXISTS (
+                SELECT 1 FROM desktop_tasks active
+                 WHERE active.device_id = d.id
+                   AND active.status IN ('queued', 'leased')
+            )
+            AND (
+                SELECT COUNT(*) FROM desktop_tasks recent
+                 WHERE recent.device_id = d.id
+                   AND recent.created_at > NOW() - INTERVAL '15 minutes'
+            ) < 10
          RETURNING id, status, created_at`,
         [String(deviceId), userId, communaute, workspaceId, prompt.trim()],
     );
