@@ -1,0 +1,98 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const {
+    creerInferenceLocale,
+    __test_lireDecision: lireDecision,
+    __test_historiqueCompact: historiqueCompact,
+} = require("../services/desktopInference");
+
+(async () => {
+    assert.deepEqual(lireDecision('{"decision":"local","reply":"Bonjour"}'),
+        { decision: "local", reply: "Bonjour" });
+    assert.deepEqual(lireDecision(' ```json\n{"decision":"gemini","reason":"outil"}\n```'),
+        { decision: "gemini" });
+    assert.equal(lireDecision('{"decision":"local","reply":""}'), null);
+    assert.equal(lireDecision("réponse libre non structurée"), null);
+    assert.match(historiqueCompact([
+        { role: "user", message: "Salut" },
+        { role: "model", message: "Bonjour" },
+    ]), /INTERLOCUTEUR : Salut[\s\S]*SAMII : Bonjour/);
+
+    let sql = "";
+    let params = [];
+    let missionPrompt = "";
+    const db = { async query(q, p) {
+        sql = q; params = p;
+        return [{ id: "7" }];
+    } };
+    const desktopTasks = {
+        async creerMission(args) {
+            missionPrompt = args.prompt;
+            assert.equal(args.deviceId, "7");
+            assert.equal(args.userId, "u-1");
+            assert.equal(args.workspaceId, "ws-1");
+            return { ok: true, task: { id: "12" } };
+        },
+        async lireMission(args) {
+            assert.equal(args.taskId, "12");
+            return {
+                status: "succeeded",
+                result: { text: '{"decision":"local","reply":"Réponse Qwen"}' },
+            };
+        },
+    };
+    const inference = creerInferenceLocale({
+        db, desktopTasks, promptBuilder: async () => "Prompt SAMII",
+        communaute: "samii", timeoutMs: 1000, pollMs: 1,
+        attendre: async () => {},
+    });
+    const result = await inference.repondre({
+        message: "Bonjour",
+        context: { userId: "u-1", workspaceId: "ws-1", audience: "souverain" },
+        history: [{ role: "user", message: "Avant" }],
+        useTools: false,
+    });
+    assert.equal(result.provider, "ollama-local");
+    assert.equal(result.text, "Réponse Qwen");
+    assert.match(sql, /d\.workspace_id IS NOT DISTINCT FROM \$2/);
+    assert.match(sql, /d\.last_seen_at > NOW\(\) - INTERVAL '90 seconds'/);
+    assert.deepEqual(params, ["u-1", "ws-1", "samii"]);
+    assert.match(missionPrompt, /Prompt SAMII/);
+    assert.match(missionPrompt, /HISTORIQUE RÉCENT/);
+    assert.match(missionPrompt, /En cas de doute, délègue à Gemini/);
+
+    let appelsDb = 0;
+    const sansIdentite = creerInferenceLocale({
+        db: { async query() { appelsDb++; return []; } },
+        desktopTasks, promptBuilder: async () => "prompt",
+    });
+    assert.equal(await sansIdentite.repondre({ message: "Salut", context: {} }), null);
+    assert.equal(appelsDb, 0);
+
+    const appareilAbsent = creerInferenceLocale({
+        db: { async query() { return []; } },
+        desktopTasks, promptBuilder: async () => "prompt",
+    });
+    assert.equal(await appareilAbsent.repondre({
+        message: "Salut", context: { userId: "u-2" },
+    }), null);
+
+    const delegation = creerInferenceLocale({
+        db, desktopTasks: {
+            async creerMission() { return { ok: true, task: { id: "13" } }; },
+            async lireMission() {
+                return { status: "succeeded", result: { text: '{"decision":"gemini"}' } };
+            },
+        },
+        promptBuilder: async () => "prompt",
+    });
+    assert.equal(await delegation.repondre({
+        message: "Envoie un email", context: { userId: "u-1" }, useTools: true,
+    }), null);
+
+    console.log("✅ Desktop Inference : priorité locale, cloisonnement et délégation Gemini vérifiés.");
+})().catch((err) => {
+    console.error("❌ Desktop Inference :", err);
+    process.exitCode = 1;
+});
