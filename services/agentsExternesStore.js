@@ -131,5 +131,34 @@ async function changerStatut({ userId, workspaceId, id, statut }) {
     return rows[0] || null;
 }
 
+async function journaliserEchange({ userId, workspaceId, agentId, requestId = null, success, httpStatus = null, erreur = null }) {
+    if (!userId || !workspaceId || !agentId) throw new Error("Compte, espace et agent requis pour le journal.");
+    const rows = await db.query(
+        `INSERT INTO samii_agents_externes_echanges
+            (agent_id, user_id, workspace_id, request_id, success, http_status, erreur)
+         SELECT a.id, a.user_id, a.workspace_id, $4, $5, $6, $7
+           FROM samii_agents_externes a
+          WHERE a.id = $1 AND a.user_id = $2 AND a.workspace_id = $3
+         RETURNING id, agent_id, request_id, success, http_status, erreur, created_at`,
+        [agentId, userId, workspaceId, requestId, success === true,
+            Number.isInteger(httpStatus) ? httpStatus : null,
+            String(erreur || "").slice(0, 500) || null],
+    );
+    return rows[0] || null;
+}
+
+async function listerEchanges({ userId, workspaceId, agentId, limite = 50 } = {}) {
+    if (!userId || !workspaceId || !agentId) throw new Error("Compte, espace et agent requis.");
+    return db.query(
+        `SELECT e.id, e.agent_id, e.request_id, e.success, e.http_status, e.erreur, e.created_at
+           FROM samii_agents_externes_echanges e
+           JOIN samii_agents_externes a ON a.id = e.agent_id
+          WHERE e.user_id = $1 AND e.workspace_id = $2 AND e.agent_id = $3
+            AND a.user_id = $1 AND a.workspace_id = $2
+          ORDER BY e.created_at DESC LIMIT $4`,
+        [userId, workspaceId, agentId, Math.max(1, Math.min(100, Number(limite) || 50))],
+    );
+}
+
 module.exports = { STATUTS: [...STATUTS], endpointSecurise, carteValide,
-    enregistrerCarte, lister, obtenir, changerStatut };
+    enregistrerCarte, lister, obtenir, changerStatut, journaliserEchange, listerEchanges };
