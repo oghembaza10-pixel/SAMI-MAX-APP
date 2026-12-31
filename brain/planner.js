@@ -1106,9 +1106,36 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
         });
     }
 
+    // La vision locale est une capacité de lecture du poste, pas un niveau de réflexion.
+    // Elle doit fonctionner même si l'utilisateur a choisi « Rapide », qui ne porte
+    // volontairement aucun outil Gemini. Le routage est déterministe et reste borné
+    // par l'identité + le workspace vérifiés dans analyserEcran().
+    async traiterVisionSiDemandee(message, context = {}, journal = null, onMorceau = null) {
+        const texte = String(message || "");
+        // Uniquement le QG propriétaire ; les générations sans outils et les
+        // conversations externes ne doivent jamais accéder au poste local.
+        if (context.audience !== "souverain" || context.allowActions === false
+            || context.piece?.base64 || context.piece?.mimeType) return null;
+        const demande = /(?:\b(?:mon|ma|cet|l['’]?)?\s*écran\b|\bce que tu vois\b|\bqu['’]est-ce que tu vois\b|\bque vois-tu\b|\bfenêtre active\b)/i.test(texte);
+        if (!demande) return null;
+        const resultat = await this.executeFunction("analyser_ecran", { question: texte }, context);
+        if (Array.isArray(journal)) {
+            journal.push({ nom: "analyser_ecran", reussi: resultat?.success === true, donnees: resultat });
+        }
+        const reponse = resultat?.success === true
+            ? String(resultat.observation || "").trim()
+            : String(resultat?.error || "Je n'ai pas pu observer l'écran via Voxis.");
+        if (typeof onMorceau === "function") onMorceau(reponse);
+        return reponse;
+    }
+
     async __ask(message, context = {}, history = [], journal = null, bilan = null) {
         try {
             const messageAvecMethodes = await require("../services/agentMethodesContext").enrichirMessage(message, context);
+            // La vision du poste ne dépend pas du sélecteur Rapide/Expert :
+            // exécuter le pont local avant l'appel au modèle évite toute réponse inventée.
+            const visionDirecte = await this.traiterVisionSiDemandee(messageAvecMethodes, context, journal);
+            if (visionDirecte !== null) return visionDirecte;
             // Les outils disponibles (confirmer/annuler une commande, prendre
             // RDV, passer commande) concernent exclusivement une conversation
             // avec un CLIENT d'un marchand — jamais le fondateur qui parle à
@@ -1222,6 +1249,9 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
     async askFlux(message, context = {}, history = [], journal = null, onMorceau = null, onReprise = null, bilan = null) {
         try {
             const messageAvecMethodes = await require("../services/agentMethodesContext").enrichirMessage(message, context);
+            // Même routage déterministe que le chat d'un bloc.
+            const visionDirecte = await this.traiterVisionSiDemandee(messageAvecMethodes, context, journal, onMorceau);
+            if (visionDirecte !== null) return visionDirecte;
             const useTools = context.allowActions !== false && context.audience !== "souverain";
             // Même priorité locale dans le chat en flux ; Qwen livre sa réponse
             // complète, puis le relais Gemini reprend si la demande le requiert.

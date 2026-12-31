@@ -37,6 +37,26 @@ const desktopTasks = require("../services/desktopTasks");
         assert.equal(missionArgs.tool, "voxis_decide");
         assert.equal(missionArgs.args.questions[0].instructions, "Que vois-tu à l'écran ?");
 
+        // Le niveau Rapide ne porte aucun outil Gemini, mais la vision
+        // locale doit rester disponible : le planner appelle Voxis directement.
+        const originalExecute = planner.executeFunction;
+        let visionArgs;
+        planner.executeFunction = async (name, args, context) => {
+            visionArgs = { name, args, context };
+            return { success: true, observation: "L'écran affiche le QG SAMII." };
+        };
+        const visionRapide = await planner.traiterVisionSiDemandee(
+            "Que vois-tu sur mon écran ?",
+            { audience: "souverain", niveau: "rapide", identite: { userId: "u-1", workspaceId: "ws-1" } },
+            [],
+        );
+        assert.equal(visionRapide, "L'écran affiche le QG SAMII.");
+        assert.equal(visionArgs.name, "analyser_ecran");
+        assert.equal(visionArgs.args.question, "Que vois-tu sur mon écran ?");
+        assert.equal(await planner.traiterVisionSiDemandee("Que vois-tu sur mon écran ?", { audience: "client" }), null);
+        assert.equal(await planner.traiterVisionSiDemandee("Que vois-tu sur mon écran ?", { audience: "souverain", allowActions: false }), null);
+        planner.executeFunction = originalExecute;
+
         const noIdentity = await planner.analyserEcran({ question: "Lis l'écran." }, {});
         assert.equal(noIdentity.success, false);
 
