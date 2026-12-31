@@ -299,6 +299,37 @@ function cleDeCourse(missionId, context, entree) {
     return [missionId, context.workspaceId || "-", JSON.stringify(entree || {})].join("|");
 }
 
+// Enregistre une évaluation structurelle après une mission réelle.
+// Le service ne conserve que les clés de critères et leurs états, jamais le résultat brut.
+async function enregistrerApprentissageMission(mission, resultat, context = {}) {
+    const userId = context.userId || context.identite?.userId || null;
+    const workspaceId = context.workspaceId || null;
+    const champs = mission?.attendu?.champs || [];
+    if (!userId || !workspaceId || !mission?.id || !champs.length) return null;
+    try {
+        const apprentissage = require("../services/agentLearning");
+        const evaluation = await apprentissage.evaluerResultat({
+            userId,
+            workspaceId,
+            missionId: mission.id,
+            source: "interne",
+            criteres: champs.map((champ) => ({ champ, obligatoire: true })),
+            resultat,
+        });
+        if (!evaluation) return null;
+        return {
+            id: evaluation.id,
+            score: evaluation.score,
+            verdict: evaluation.verdict,
+            validation_humaine: evaluation.validation_humaine,
+        };
+    } catch (err) {
+        // L'apprentissage ne doit jamais faire échouer une mission terminée.
+        console.warn("⚠️ Évaluation d'apprentissage SAMII :", err.message);
+        return null;
+    }
+}
+
 async function executer({ missionId, entree = {}, context = {}, reessais = 1 } = {}) {
     const porte = autoriser({ missionId, context });
     if (!porte.autorise) {
@@ -334,9 +365,12 @@ async function executer({ missionId, entree = {}, context = {}, reessais = 1 } =
             if (essai < maxEssais && !rejouable(dernier)) break;
         }
 
+        const apprentissage = await enregistrerApprentissageMission(m, dernier, context);
+
         return {
             ok: controle.conforme,
             mission: missionId,
+            apprentissage,
             // Les noms des spécialistes sortent d'ici pour la TRACE et le
             // diagnostic. Ils ne sont jamais destinés à l'écran : c'est
             // SAMII qui parle, pas « le Stratège ».
@@ -390,4 +424,4 @@ async function lancer(m, entree, context) {
     return { ok: true, etapes, ...passe };
 }
 
-module.exports = { choisir, autoriser, verifier, executer, rejouable };
+module.exports = { choisir, autoriser, verifier, executer, rejouable, enregistrerApprentissageMission };
