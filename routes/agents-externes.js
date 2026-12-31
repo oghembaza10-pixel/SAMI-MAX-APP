@@ -74,6 +74,20 @@ router.get("/", async (req, res) => {
     }
 });
 
+router.get("/:id/echanges", async (req, res) => {
+    const ctx = contexte(req, res);
+    if (!ctx) return;
+    try {
+        const agent = await store.obtenir({ ...ctx, id: req.params.id });
+        if (!agent) return res.status(404).json({ success: false, error: "Agent introuvable dans cet espace." });
+        const echanges = await store.listerEchanges({ ...ctx, agentId: agent.id, limite: req.query?.limite });
+        return res.json({ success: true, echanges });
+    } catch (err) {
+        console.error("❌ Journal A2A :", err.message);
+        return res.status(500).json({ success: false, error: "Impossible de lire le journal des échanges." });
+    }
+});
+
 // Échange sortant : réservé aux agents activés explicitement par le propriétaire.
 router.post("/:id/message", async (req, res) => {
     const ctx = contexte(req, res);
@@ -82,6 +96,14 @@ router.post("/:id/message", async (req, res) => {
         const agent = await store.obtenir({ ...ctx, id: req.params.id });
         if (!agent) return res.status(404).json({ success: false, error: "Agent introuvable dans cet espace." });
         const resultat = await messaging.envoyer({ agent, texte: req.body?.message });
+        try {
+            await store.journaliserEchange({
+                ...ctx, agentId: agent.id, requestId: resultat.requestId,
+                success: true, httpStatus: resultat.httpStatus,
+            });
+        } catch (journalErr) {
+            console.error("❌ Journal A2A indisponible après envoi :", journalErr.message);
+        }
         console.info("🤝 A2A sortant réussi :", { agentId: agent.id, workspaceId: ctx.workspaceId, requestId: resultat.requestId });
         return res.json({ success: true, agent: { id: agent.id, nom: agent.nom }, resultat });
     } catch (err) {
