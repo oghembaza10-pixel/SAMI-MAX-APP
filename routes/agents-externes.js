@@ -92,8 +92,9 @@ router.get("/:id/echanges", async (req, res) => {
 router.post("/:id/message", async (req, res) => {
     const ctx = contexte(req, res);
     if (!ctx) return;
+    let agent = null;
     try {
-        const agent = await store.obtenir({ ...ctx, id: req.params.id });
+        agent = await store.obtenir({ ...ctx, id: req.params.id });
         if (!agent) return res.status(404).json({ success: false, error: "Agent introuvable dans cet espace." });
         const resultat = await messaging.envoyer({ agent, texte: req.body?.message });
         try {
@@ -109,6 +110,15 @@ router.post("/:id/message", async (req, res) => {
     } catch (err) {
         const message = String(err.message || "");
         const client = /Agent non autorisé|message|texte|limite|Endpoint A2A|HTTPS/i.test(message);
+        if (agent) {
+            try {
+                await store.journaliserEchange({
+                    ...ctx, agentId: agent.id, success: false, erreur: message,
+                });
+            } catch (journalErr) {
+                console.error("❌ Journal A2A indisponible après échec :", journalErr.message);
+            }
+        }
         console.warn("⚠️ A2A sortant refusé :", { agentId: req.params.id, workspaceId: ctx.workspaceId, raison: message });
         return res.status(client ? 400 : 502).json({
             success: false,
