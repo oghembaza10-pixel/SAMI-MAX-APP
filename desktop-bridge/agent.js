@@ -274,7 +274,9 @@ function creerConnecteurCloud({
             ? resultat.content.filter((item) => item?.type === "text" && typeof item.text === "string")
                 .map((item) => item.text)
             : [];
-        const output = morceaux.join("\\n").trim() || JSON.stringify(resultat);
+        const output = morceaux.join("\n").trim();
+        // Ne jamais sérialiser le résultat MCP complet : il peut contenir une capture JPEG.
+        if (!output) throw new Error("voxis_no_text_result");
         if (!output || output.length > 30000) throw new Error("voxis_result_too_large");
         return output;
     }
