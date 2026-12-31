@@ -40,6 +40,10 @@ const carte = {
     }
     assert.throws(() => store.carteValide({ ...carte, supportedInterfaces: [] }), /incomplète/);
 
+    await assert.rejects(store.enregistrerCarte({ userId: "user-1", carte }), /Espace SAMII requis/);
+    await assert.rejects(store.lister({ userId: "user-1" }), /Espace SAMII requis/);
+    assert.strictEqual(await store.obtenir({ userId: "user-1", id: 7 }), null);
+
     const enregistre = await store.enregistrerCarte({ userId: "user-1", workspaceId: "ws-1", carte });
     assert.strictEqual(enregistre.statut, "pending");
         assert.ok(appels[0].sql.includes("ON CONFLICT (user_id, workspace_id, endpoint_url) DO UPDATE"));
