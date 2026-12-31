@@ -135,6 +135,26 @@ router.post("/tasks", requireSession, limiterMissions, async (req, res) => {
     }
 });
 
+// Missions Voxis : outils MCP en liste blanche, sans shell ni action libre.
+router.post("/tasks/voxis", requireSession, limiterMissions, async (req, res) => {
+    try {
+        const resultat = await desktopTasks.creerMissionVoxis({
+            db,
+            deviceId: req.body?.deviceId,
+            userId: req.session.userId,
+            workspaceId: req.session.workspaceId || null,
+            communaute: COMMUNAUTE,
+            tool: req.body?.tool,
+            args: req.body?.args || {},
+        });
+        if (!resultat.ok) return res.status(resultat.status).json({ error: resultat.error });
+        res.set("Cache-Control", "no-store").status(201).json({ success: true, task: resultat.task });
+    } catch (err) {
+        console.error("❌ Desktop Bridge : création de mission Voxis impossible :", err.message);
+        res.status(500).json({ error: "Création de mission Voxis impossible." });
+    }
+});
+
 router.get("/tasks/:id", requireSession, async (req, res) => {
     try {
         const task = await desktopTasks.lireMission({

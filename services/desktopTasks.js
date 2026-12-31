@@ -42,6 +42,64 @@ async function creerMission({ db, deviceId, userId, workspaceId = null, communau
     return { ok: true, task: rows[0] };
 }
 
+async function creerMissionVoxis({ db, deviceId, userId, workspaceId = null, communaute, tool, args = {} }) {
+    const outils = new Set(["voxis_observe", "voxis_run_task", "voxis_task_status", "voxis_tasks", "voxis_stop", "voxis_set_mode"]);
+    if (!idValide(deviceId) || !userId || typeof communaute !== "string"
+        || !/^[a-z0-9-]{1,64}$/.test(communaute) || !outils.has(tool)
+        || !args || typeof args !== "object" || Array.isArray(args)) {
+        return { ok: false, status: 400, error: "Mission Voxis invalide." };
+    }
+    if (tool === "voxis_run_task" && (typeof args.text !== "string" || !args.text.trim()
+        || args.text.length > 4000 || !["dry-run", "guide"].includes(args.mode))) {
+        return { ok: false, status: 400, error: "Mission Voxis limitée aux modes dry-run et guide." };
+    }
+    if (tool === "voxis_set_mode" && !["dry-run", "guide"].includes(args.mode)) {
+        return { ok: false, status: 400, error: "Mode Voxis non autorisé." };
+    }
+    if (tool === "voxis_task_status" && (!Number.isInteger(args.id) || args.id < 0)) {
+        return { ok: false, status: 400, error: "Identifiant de tâche Voxis invalide." };
+    }
+    const autorises = {
+        voxis_observe: [],
+        voxis_run_task: ["text", "mode"],
+        voxis_task_status: ["id"],
+        voxis_tasks: [],
+        voxis_decide: ["questions"],
+        voxis_stop: [],
+        voxis_set_mode: ["mode"],
+    };
+    if (Object.keys(args).some((key) => !autorises[tool].includes(key))) {
+        return { ok: false, status: 400, error: "Arguments Voxis non autorisés." };
+    }
+    const rows = await db.query(
+        `INSERT INTO desktop_tasks
+            (device_id, user_id, workspace_id, community_slug, task_type, payload)
+         SELECT d.id, d.user_id, d.workspace_id, d.community_slug, 'voxis.mcp',
+                jsonb_build_object('tool', $5::text, 'arguments', $6::jsonb)
+           FROM desktop_devices d
+           JOIN utilisateurs u ON u.id = d.user_id
+          WHERE d.id = $1 AND d.user_id = $2 AND d.community_slug = $3
+            AND d.workspace_id IS NOT DISTINCT FROM $4
+            AND d.revoked_at IS NULL
+            AND d.created_at > NOW() - INTERVAL '90 days'
+            AND u.actif = TRUE
+            AND COALESCE(u.statut_acces, 'actif') = 'actif'
+            AND NOT EXISTS (
+                SELECT 1 FROM desktop_tasks active
+                 WHERE active.device_id = d.id AND active.status IN ('queued', 'leased')
+            )
+            AND (
+                SELECT COUNT(*) FROM desktop_tasks recent
+                 WHERE recent.device_id = d.id
+                   AND recent.created_at > NOW() - INTERVAL '15 minutes'
+            ) < 10
+         RETURNING id, status, created_at`,
+        [String(deviceId), userId, communaute, workspaceId, tool, JSON.stringify(args)],
+    );
+    if (!rows.length) return { ok: false, status: 404, error: "Appareil indisponible pour ce QG." };
+    return { ok: true, task: rows[0] };
+}
+
 async function lireMission({ db, taskId, userId, workspaceId = null, communaute }) {
     if (!idValide(taskId) || !userId || typeof communaute !== "string"
         || !/^[a-z0-9-]{1,64}$/.test(communaute)) return null;
@@ -168,4 +226,4 @@ async function terminerMission({ db, device, taskId, ok, text: output, errorCode
     return { ok: true, task: rows[0] };
 }
 
-module.exports = { creerMission, lireMission, prendreMission, terminerMission, annulerMission };
+module.exports = { creerMission, creerMissionVoxis, lireMission, prendreMission, terminerMission, annulerMission };

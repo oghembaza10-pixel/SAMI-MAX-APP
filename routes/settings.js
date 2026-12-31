@@ -149,6 +149,30 @@ button[type="submit"] { width:100%; padding:14px; margin-top:20px; border:none; 
         <div class="vm-msg" id="msg"></div>
     </div>
 
+    <div class="vm-card" id="desktop-devices" style="margin-top:20px;">
+        <h1 style="font-size:17px;margin:0 0 4px;">💻 Mes appareils — SAMII Desktop</h1>
+        <p style="color:var(--muted);font-size:12px;margin:0 0 16px;line-height:1.6;">
+            Relie ton PC à SAMII avec un code temporaire. Le jumelage est limité à ton compte et tu peux révoquer un appareil à tout moment.
+        </p>
+        <label for="desktopDeviceName">Nom de cet appareil</label>
+        <input id="desktopDeviceName" maxlength="80" value="Mon PC Windows" autocomplete="off">
+        <button type="button" class="upload-btn" id="desktopCreateCode" style="margin-top:12px;width:100%;">
+            Générer un code de jumelage
+        </button>
+        <div id="desktopEnrollStatus" role="status" aria-live="polite" style="font-size:12px;line-height:1.6;margin-top:10px;color:var(--muted);"></div>
+        <div id="desktopEnrollCodePanel" hidden style="margin-top:12px;padding:14px;border:1px solid var(--border);border-radius:12px;background:rgba(0,217,255,.05);">
+            <div style="font-size:11px;color:var(--muted);">CODE À SAISIR DANS LE DESKTOP BRIDGE — VALABLE 5 MINUTES</div>
+            <div id="desktopEnrollCode" style="font:700 24px 'JetBrains Mono',monospace;letter-spacing:.12em;color:var(--blue);margin:10px 0;user-select:all;"></div>
+            <button type="button" class="upload-btn" id="desktopCopyCode">Copier le code</button>
+            <div style="font-size:11px;color:var(--muted);margin-top:8px;">Ne partage pas ce code. Il ne peut être utilisé qu'une seule fois.</div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:22px;">
+            <strong style="font-size:13px;">Appareils associés</strong>
+            <button type="button" class="upload-btn" id="desktopRefreshDevices">Actualiser</button>
+        </div>
+        <div id="desktopDeviceList" style="margin-top:10px;font-size:12px;color:var(--muted);">Chargement…</div>
+    </div>
+
     ${isClient ? `
     <div class="vm-card" id="compte" style="margin-top:20px;">
         <h1 style="font-size:17px;margin:0 0 4px;" data-i18n="settings.compte.title">🔧 Mon compte</h1>
@@ -738,6 +762,124 @@ if (detectMetaBtn) {
         }
     });
 }
+
+const desktopStatus = document.getElementById("desktopEnrollStatus");
+const desktopCodePanel = document.getElementById("desktopEnrollCodePanel");
+const desktopCodeValue = document.getElementById("desktopEnrollCode");
+const desktopCreateButton = document.getElementById("desktopCreateCode");
+const desktopDeviceList = document.getElementById("desktopDeviceList");
+
+function desktopMessage(message, error = false) {
+    if (!desktopStatus) return;
+    desktopStatus.textContent = message;
+    desktopStatus.style.color = error ? "#ff5470" : "var(--muted)";
+}
+
+async function chargerAppareilsDesktop() {
+    if (!desktopDeviceList) return;
+    desktopDeviceList.textContent = "Chargement des appareils…";
+    try {
+        const response = await fetch("/desktop-bridge/devices", {
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || "Liste indisponible.");
+        desktopDeviceList.replaceChildren();
+        const appareils = Array.isArray(data.devices) ? data.devices : [];
+        if (!appareils.length) {
+            desktopDeviceList.textContent = "Aucun appareil associé pour le moment.";
+            return;
+        }
+        appareils.forEach((device) => {
+            const row = document.createElement("div");
+            row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--border);";
+            const details = document.createElement("div");
+            details.style.cssText = "min-width:0;display:flex;flex-direction:column;gap:4px;";
+            const name = document.createElement("strong");
+            name.style.cssText = "color:var(--text);font-size:12px;overflow-wrap:anywhere;";
+            name.textContent = device.device_name || "Appareil sans nom";
+            const meta = document.createElement("span");
+            meta.style.cssText = "font-size:10px;color:var(--muted);";
+            meta.textContent = device.revoked_at
+                ? "Accès révoqué"
+                : "Dernière connexion : " + (device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : "jamais");
+            details.append(name, meta);
+            row.appendChild(details);
+            if (!device.revoked_at) {
+                const revoke = document.createElement("button");
+                revoke.type = "button";
+                revoke.className = "upload-btn";
+                revoke.textContent = "Révoquer";
+                revoke.addEventListener("click", async () => {
+                    if (!window.confirm("Révoquer l'accès de cet appareil à SAMII ?")) return;
+                    revoke.disabled = true;
+                    try {
+                        const result = await fetch("/desktop-bridge/devices/" + encodeURIComponent(String(device.id)), {
+                            method: "DELETE",
+                            headers: { Accept: "application/json" },
+                            cache: "no-store",
+                        });
+                        const json = await result.json();
+                        if (!result.ok || !json.success) throw new Error(json.error || "Révocation impossible.");
+                        await chargerAppareilsDesktop();
+                        desktopMessage("Accès de l'appareil révoqué.");
+                    } catch (error) {
+                        revoke.disabled = false;
+                        desktopMessage(error.message || "Erreur réseau.", true);
+                    }
+                });
+                row.appendChild(revoke);
+            }
+            desktopDeviceList.appendChild(row);
+        });
+    } catch (error) {
+        desktopDeviceList.textContent = error.message || "Impossible de charger les appareils.";
+    }
+}
+
+if (desktopCreateButton) {
+    desktopCreateButton.addEventListener("click", async () => {
+        const deviceName = document.getElementById("desktopDeviceName")?.value.trim();
+        if (!deviceName) {
+            desktopMessage("Donne un nom à ton appareil.", true);
+            return;
+        }
+        desktopCreateButton.disabled = true;
+        desktopCodePanel.hidden = true;
+        desktopMessage("Création d'un code temporaire…");
+        try {
+            const response = await fetch("/desktop-bridge/enrollments", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                body: JSON.stringify({ deviceName }),
+                cache: "no-store",
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success || !data.code) throw new Error(data.error || "Création du code impossible.");
+            desktopCodeValue.textContent = data.code;
+            desktopCodePanel.hidden = false;
+            desktopMessage("Code créé. Il expire dans 5 minutes et ne peut être utilisé qu'une fois.");
+            await chargerAppareilsDesktop();
+        } catch (error) {
+            desktopMessage(error.message || "Erreur réseau.", true);
+        } finally {
+            desktopCreateButton.disabled = false;
+        }
+    });
+}
+
+document.getElementById("desktopCopyCode")?.addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText(desktopCodeValue?.textContent || "");
+        desktopMessage("Code copié. Utilise-le uniquement dans le Desktop Bridge.");
+    } catch {
+        desktopMessage("Copie impossible : sélectionne le code et copie-le manuellement.", true);
+    }
+});
+document.getElementById("desktopRefreshDevices")?.addEventListener("click", chargerAppareilsDesktop);
+chargerAppareilsDesktop();
+
 </script>
 </body>
 </html>`);
