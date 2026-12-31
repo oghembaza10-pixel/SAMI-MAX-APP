@@ -16,7 +16,7 @@ function endpointSecurise(valeur) {
     const estIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(hote) || hote.includes(":");
     if (url.protocol !== "https:" || !hote || estIp ||
         hote === "localhost" || hote.endsWith(".localhost") ||
-        url.username || url.password || url.hash) {
+        url.username || url.password || url.hash || url.search) {
         throw new Error("L'endpoint doit être une URL HTTPS publique, sans identifiants ni fragment.");
     }
     return url.toString().replace(/\/+$/, "");
