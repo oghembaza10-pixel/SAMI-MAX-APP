@@ -1797,6 +1797,55 @@ const BLOCS = [
                 ON desktop_tasks (device_id, created_at DESC)`,
         ],
     },
+    {
+        // ── AGENTS EXTERNES — REGISTRE PERSISTANT ────────────────────────
+        // Une identité distante est conservée dans PostgreSQL, liée au
+        // compte qui l'a enregistrée. La découverte ne lui accorde aucun droit.
+        nom: "agents externes SAMII",
+        sql: [
+            `CREATE TABLE IF NOT EXISTS samii_agents_externes (
+                id BIGSERIAL PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                nom TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                endpoint_url TEXT NOT NULL,
+                protocol TEXT NOT NULL DEFAULT 'a2a'
+                    CHECK (protocol IN ('a2a', 'mcp')),
+                protocol_version TEXT,
+                agent_version TEXT,
+                skills JSONB NOT NULL DEFAULT '[]'::jsonb,
+                capabilities JSONB NOT NULL DEFAULT '{}'::jsonb,
+                statut TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (statut IN ('pending', 'active', 'paused', 'blocked')),
+                confiance TEXT NOT NULL DEFAULT 'unverified'
+                    CHECK (confiance IN ('unverified', 'verified')),
+                derniere_verification TIMESTAMPTZ,
+                derniere_activite TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (user_id, workspace_id, endpoint_url)
+            )`,
+            `CREATE INDEX IF NOT EXISTS idx_samii_agents_externes_user
+                ON samii_agents_externes (user_id, statut, updated_at DESC)`,
+            `CREATE INDEX IF NOT EXISTS idx_samii_agents_externes_workspace
+                ON samii_agents_externes (workspace_id, statut)
+                WHERE workspace_id IS NOT NULL`,
+            `CREATE TABLE IF NOT EXISTS samii_agents_externes_echanges (
+                id BIGSERIAL PRIMARY KEY,
+                agent_id BIGINT NOT NULL REFERENCES samii_agents_externes(id) ON DELETE CASCADE,
+                user_id TEXT NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                request_id TEXT,
+                success BOOLEAN NOT NULL DEFAULT false,
+                http_status INTEGER,
+                erreur TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )`,
+            `CREATE INDEX IF NOT EXISTS idx_samii_agents_echanges_scope
+                ON samii_agents_externes_echanges (user_id, workspace_id, agent_id, created_at DESC)`,
+        ],
+    },
 ];
 
 // ── Les élargissements de type ───────────────────────────────────────────
@@ -1853,6 +1902,7 @@ const A_VERROUILLER = [
     "connecteurs",
     "apps", "app_installations",
     "api_cles", "webhooks_sortants", "api_journal",
+    "samii_agents_externes", "samii_agents_externes_echanges",
     "desktop_enrollments", "desktop_devices",
     "academie_acceptations", "academie_transactions",
     "portefeuille_mouvements", "portefeuille_retraits",
