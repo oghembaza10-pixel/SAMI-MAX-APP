@@ -7,23 +7,24 @@ const https = require("https");
 const net = require("net");
 const { BlockList } = require("net");
 
-const BLOQUES = new BlockList();
+const BLOQUES_V4 = new BlockList();
+const BLOQUES_V6 = new BlockList();
 for (const [range, prefix] of [
     ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
     ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24],
     ["192.0.2.0", 24], ["192.88.99.0", 24], ["192.168.0.0", 16],
     ["198.18.0.0", 15], ["198.51.100.0", 24], ["203.0.113.0", 24],
     ["224.0.0.0", 4], ["240.0.0.0", 4],
-]) BLOQUES.addSubnet(range, prefix, "ipv4");
+]) BLOQUES_V4.addSubnet(range, prefix, "ipv4");
 for (const [range, prefix] of [
     ["::", 128], ["::1", 128], ["::ffff:0:0", 96], ["64:ff9b:1::", 48],
     ["100::", 64], ["2001:db8::", 32], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
-]) BLOQUES.addSubnet(range, prefix, "ipv6");
+]) BLOQUES_V6.addSubnet(range, prefix, "ipv6");
 
 function adressePublique(adresse) {
     const famille = net.isIP(adresse);
     if (!famille) return false;
-    return !BLOQUES.check(adresse, famille === 4 ? "ipv4" : "ipv6");
+    return !(famille === 4 ? BLOQUES_V4 : BLOQUES_V6).check(adresse, famille === 4 ? "ipv4" : "ipv6");
 }
 
 async function resoudrePublic(hostname) {
