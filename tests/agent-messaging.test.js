@@ -57,7 +57,12 @@ const messaging = require("../services/agentMessaging");
     assert.strictEqual(optionsRecues.method, "POST");
     assert.strictEqual(optionsRecues.headers["A2A-Version"], "1.0");
     assert.strictEqual(optionsRecues.hostname, "agents.example.org");
-    assert.strictEqual(optionsRecues.lookup("agents.example.org", {}, () => {}), undefined);
+    let ipEpinglee = null;
+    optionsRecues.lookup("agents.example.org", {}, (err, address, family) => {
+        assert.ifError(err);
+        ipEpinglee = { address, family };
+    });
+    assert.deepStrictEqual(ipEpinglee, { address: "8.8.8.8", family: 4 });
     const payload = JSON.parse(corpsEnvoye);
     assert.strictEqual(payload.method, "SendMessage");
     assert.strictEqual(payload.params.message.role, "ROLE_USER");
