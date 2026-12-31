@@ -50,7 +50,7 @@ const carte = {
     await store.lister({ userId: "user-1", workspaceId: "ws-1", statut: "pending" });
     assert.match(appels[1].sql, /user_id = \$1 AND workspace_id = \$2 AND statut = \$3/);
     assert.strictEqual(await store.changerStatut({ userId: "user-1", workspaceId: "ws-1", id: 7, statut: "active" }).then(x => x.statut), "active");
-    assert.match(appels[2].sql, /WHERE user_id = \\$1 AND workspace_id = \\$2 AND id = \\$3/);
+    assert.match(appels[2].sql, /WHERE user_id = \$1 AND workspace_id = \$2 AND id = \$3/);
     await assert.rejects(store.changerStatut({ userId: "user-1", workspaceId: "ws-1", id: 7, statut: "trusted" }), /non autorisé/);
 
     const sql = schema.BLOCS.flatMap(b => b.sql).join("\n");
