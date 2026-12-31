@@ -43,7 +43,7 @@ async function creerMission({ db, deviceId, userId, workspaceId = null, communau
 }
 
 async function creerMissionVoxis({ db, deviceId, userId, workspaceId = null, communaute, tool, args = {} }) {
-    const outils = new Set(["voxis_observe", "voxis_run_task", "voxis_task_status", "voxis_tasks", "voxis_decide", "voxis_stop", "voxis_set_mode"]);
+    const outils = new Set(["voxis_observe", "voxis_run_task", "voxis_task_status", "voxis_tasks", "voxis_stop", "voxis_set_mode"]);
     if (!idValide(deviceId) || !userId || typeof communaute !== "string"
         || !/^[a-z0-9-]{1,64}$/.test(communaute) || !outils.has(tool)
         || !args || typeof args !== "object" || Array.isArray(args)) {
