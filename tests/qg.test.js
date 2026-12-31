@@ -711,6 +711,8 @@ function marque(html) {
         "/mes-qg": true,
         "/discussions": true, "/samii": true, "/automatisations": true,
         "/samii/agents-externes": true,
+        // Apprentissage contrôlé : données cloisonnées par compte et espace.
+        "/samii/apprentissage": true,
         // « Mes messages » : le courrier laissé sur un profil ou sous une
         // annonce. Sa marketplace ne servirait à rien sans un moyen de
         // parler au vendeur — c'est donc à elle, comme sa communauté.
