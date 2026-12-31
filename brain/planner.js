@@ -1112,6 +1112,10 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
     // par l'identité + le workspace vérifiés dans analyserEcran().
     async traiterVisionSiDemandee(message, context = {}, journal = null, onMorceau = null) {
         const texte = String(message || "");
+        // Uniquement le QG propriétaire ; les générations sans outils et les
+        // conversations externes ne doivent jamais accéder au poste local.
+        if (context.audience !== "souverain" || context.allowActions === false
+            || context.piece?.base64 || context.piece?.mimeType) return null;
         const demande = /(?:\b(?:mon|ma|cet|l['’]?)?\s*écran\b|\bce que tu vois\b|\bqu['’]est-ce que tu vois\b|\bque vois-tu\b|\bfenêtre active\b)/i.test(texte);
         if (!demande) return null;
         const resultat = await this.executeFunction("analyser_ecran", { question: texte }, context);
