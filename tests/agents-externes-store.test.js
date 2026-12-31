@@ -42,7 +42,7 @@ const carte = {
 
     const enregistre = await store.enregistrerCarte({ userId: "user-1", workspaceId: "ws-1", carte });
     assert.strictEqual(enregistre.statut, "pending");
-    assert.match(appels[0].sql, /ON CONFLICT \\(user_id, workspace_id, endpoint_url\\) DO UPDATE/);
+        assert.ok(appels[0].sql.includes("ON CONFLICT (user_id, workspace_id, endpoint_url) DO UPDATE"));
     assert.strictEqual(appels[0].params[0], "user-1");
     assert.strictEqual(appels[0].params[7], JSON.stringify([{ id: "catalogue", name: "Catalogue", description: "Recherche", tags: ["commerce"] }]));
     assert.strictEqual(appels[0].params[8], JSON.stringify({ streaming: false, pushNotifications: false }));
@@ -50,7 +50,7 @@ const carte = {
     await store.lister({ userId: "user-1", workspaceId: "ws-1", statut: "pending" });
     assert.match(appels[1].sql, /user_id = \$1 AND workspace_id = \$2 AND statut = \$3/);
     assert.strictEqual(await store.changerStatut({ userId: "user-1", workspaceId: "ws-1", id: 7, statut: "active" }).then(x => x.statut), "active");
-    assert.match(appels[2].sql, /WHERE user_id = \$1 AND workspace_id = \$2 AND id = \$3/);
+        assert.ok(appels[2].sql.includes("WHERE user_id = $1 AND workspace_id = $2 AND id = $3"));
     await assert.rejects(store.changerStatut({ userId: "user-1", workspaceId: "ws-1", id: 7, statut: "trusted" }), /non autorisé/);
 
     const sql = schema.BLOCS.flatMap(b => b.sql).join("\n");
