@@ -1,0 +1,28 @@
+name: SAMII Voxis MCP adapter
+
+on:
+  pull_request:
+    paths:
+      - "desktop-bridge/voxis-mcp-client.js"
+      - "tests/voxis-mcp-client.test.js"
+      - ".github/workflows/voxis-mcp-adapter.yml"
+  push:
+    branches:
+      - "feature/samii-voxis-mcp-adapter"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Vérifier la syntaxe
+        run: node --check desktop-bridge/voxis-mcp-client.js && node --check tests/voxis-mcp-client.test.js
+      - name: Tester le client MCP Voxis en simulation
+        run: node tests/voxis-mcp-client.test.js
