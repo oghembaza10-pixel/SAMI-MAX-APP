@@ -33,9 +33,12 @@ jobs:
           node --check routes/desktop-bridge.js
           node --check tests/voxis-mcp-client.test.js
           node --check tests/voxis-cloud-mission.test.js
+          node --check tests/voxis-desktop-tasks.test.js
       - name: Tester le client MCP Voxis
         run: node tests/voxis-mcp-client.test.js
       - name: Tester le relais de mission Voxis
         run: node tests/voxis-cloud-mission.test.js
+      - name: Tester les permissions de missions Voxis
+        run: node tests/voxis-desktop-tasks.test.js
       - name: Vérifier le Desktop Bridge existant
         run: node tests/desktop-bridge-cloud.test.js
