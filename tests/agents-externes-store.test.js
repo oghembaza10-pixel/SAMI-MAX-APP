@@ -1,0 +1,59 @@
+// Persistance PostgreSQL des agents tiers — tests isolés sans base réelle.
+const assert = require("assert");
+const dbPath = require.resolve("../services/db");
+const appels = [];
+require.cache[dbPath] = {
+    id: dbPath, filename: dbPath, loaded: true,
+    exports: {
+        query: async (sql, params) => {
+            appels.push({ sql, params });
+            if (/INSERT INTO samii_agents_externes/i.test(sql)) {
+                return [{ id: 7, user_id: params[0], nom: params[2], endpoint_url: params[4], statut: "pending" }];
+            }
+            if (/SELECT .*samii_agents_externes/i.test(sql)) return [];
+            if (/UPDATE samii_agents_externes/i.test(sql)) return [{ id: params[1], statut: params[2] }];
+            return [];
+        },
+    },
+};
+
+const store = require("../services/agentsExternesStore");
+const schema = require("../services/schema");
+const carte = {
+    name: "Agent partenaire",
+    description: "Agent de test",
+    version: "2.1.0",
+    capabilities: { streaming: false, pushNotifications: false },
+    supportedInterfaces: [{
+        url: "https://agents.example.org/a2a",
+        protocolBinding: "JSONRPC",
+        protocolVersion: "1.0",
+    }],
+    skills: [{ id: "catalogue", name: "Catalogue", description: "Recherche", tags: ["commerce"] }],
+};
+
+(async () => {
+    assert.strictEqual(store.endpointSecurise("https://agents.example.org/a2a"), "https://agents.example.org/a2a");
+    for (const url of ["http://agents.example.org", "https://localhost/a2a", "https://127.0.0.1/a2a",
+        "https://user:pass@agents.example.org/a2a", "https://agents.example.org/a2a#fragment"]) {
+        assert.throws(() => store.endpointSecurise(url), /HTTPS publique/);
+    }
+    assert.throws(() => store.carteValide({ ...carte, supportedInterfaces: [] }), /incomplète/);
+
+    const enregistre = await store.enregistrerCarte({ userId: "user-1", workspaceId: "ws-1", carte });
+    assert.strictEqual(enregistre.statut, "pending");
+    assert.match(appels[0].sql, /ON CONFLICT \(user_id, endpoint_url\) DO UPDATE/);
+    assert.strictEqual(appels[0].params[0], "user-1");
+    assert.strictEqual(appels[0].params[7], JSON.stringify([{ id: "catalogue", name: "Catalogue", description: "Recherche", tags: ["commerce"] }]));
+    assert.strictEqual(appels[0].params[9], JSON.stringify({ streaming: false, pushNotifications: false }));
+
+    await store.lister({ userId: "user-1", workspaceId: "ws-1", statut: "pending" });
+    assert.match(appels[1].sql, /user_id = \$1 AND workspace_id = \$2 AND statut = \$3/);
+    assert.strictEqual(await store.changerStatut({ userId: "user-1", id: 7, statut: "active" }).then(x => x.statut), "active");
+    assert.throws(() => store.changerStatut({ userId: "user-1", id: 7, statut: "trusted" }), /non autorisé/);
+
+    const sql = schema.BLOCS.flatMap(b => b.sql).join("\n");
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS samii_agents_externes/);
+    assert(schema.A_VERROUILLER.includes("samii_agents_externes"), "la table doit être protégée par RLS");
+    console.log("✅ Agents externes PostgreSQL : validation, cloisonnement, persistance et RLS.");
+})().catch(err => { console.error(err); process.exit(1); });
