@@ -187,8 +187,8 @@ async function cataloguePourCompte({ userId, workspaceId = null } = {}) {
     return resultat;
 }
 
-async function obtenirAgentExterne({ userId, id }) {
-    const agent = await agentsExternesStore.obtenir({ userId, id });
+async function obtenirAgentExterne({ userId, workspaceId, id }) {
+    const agent = await agentsExternesStore.obtenir({ userId, workspaceId, id });
     if (!agent) return null;
     return {
         id: String(agent.id), type: TYPES.AGENT_EXTERNE,
