@@ -6,6 +6,7 @@
 const http = require("node:http");
 const crypto = require("node:crypto");
 const { creerStockageJeton } = require("./secure-token");
+const { creerClientVoxisMcp } = require("./voxis-mcp-client");
 
 let generationEnCours = false;
 
@@ -192,8 +193,10 @@ function creerConnecteurCloud({
     backoffMaxMs = 30000,
     attendre = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     logger = console,
+    voxisClient = null,
 } = {}) {
     const base = normaliserUrlCloud(cloudUrl);
+    const clientVoxis = voxisClient || (process.env.VOXIS_MCP_TOKEN ? creerClientVoxisMcp() : null);
     let token = null;
     let arrete = false;
 
@@ -260,9 +263,38 @@ function creerConnecteurCloud({
         }
     }
 
+    async function executerMissionVoxis(task) {
+        if (!clientVoxis) throw new Error("voxis_unavailable");
+        const tool = task.payload?.tool;
+        const args = task.payload?.arguments || {};
+        const resultat = await clientVoxis.appelerOutil(tool, args);
+        // Les images MCP (captures d'écran) restent locales et ne sont jamais
+        // renvoyées au Cloud. Seul le texte descriptif est transmis.
+        const morceaux = Array.isArray(resultat?.content)
+            ? resultat.content.filter((item) => item?.type === "text" && typeof item.text === "string")
+                .map((item) => item.text)
+            : [];
+        const output = morceaux.join("\\n").trim() || JSON.stringify(resultat);
+        if (!output || output.length > 30000) throw new Error("voxis_result_too_large");
+        return output;
+    }
+
     async function traiterMission(task) {
         if (!task || !/^\d{1,18}$/.test(String(task.id || ""))) {
             throw new Error("Mission Cloud invalide.");
+        }
+        if (task.task_type === "voxis.mcp") {
+            try {
+                const text = await executerMissionVoxis(task);
+                await envoyerResultat(task, { ok: true, text });
+            } catch (error) {
+                const code = error.message === "voxis_unavailable" ? "voxis_unavailable"
+                    : error.message === "voxis_result_too_large" ? "voxis_result_too_large"
+                    : /refus|non autoris|invalide|uniquement/i.test(error.message) ? "voxis_policy_denied"
+                    : "voxis_mcp_error";
+                await envoyerResultat(task, { ok: false, errorCode: code });
+            }
+            return;
         }
         if (task.task_type !== "llm.generate" || typeof task.payload?.prompt !== "string"
             || !task.payload.prompt.trim() || task.payload.prompt.length > MAX_PROMPT) {
