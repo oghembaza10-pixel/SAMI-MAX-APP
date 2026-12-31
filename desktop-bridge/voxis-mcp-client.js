@@ -33,7 +33,7 @@ function creerClientVoxisMcp({
     const endpoint = normaliserUrlVoxis(url);
     if (!endpoint) throw new Error("Voxis MCP doit rester sur http://127.0.0.1:8766/mcp.");
     if (typeof token !== "string" || token.length < 32
-        || !token.isAscii || !/^[\x21-\x7E]+$/.test(token)) {
+        || !/^[\x21-\x7E]+$/.test(token)) {
         throw new Error("VOXIS_MCP_TOKEN doit contenir au moins 32 caractères ASCII imprimables sans espace.");
     }
     if (typeof fetchImpl !== "function") throw new Error("Fetch indisponible.");
