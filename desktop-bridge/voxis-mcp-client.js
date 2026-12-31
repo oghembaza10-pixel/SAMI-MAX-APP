@@ -9,7 +9,6 @@ const OUTILS_AUTORISES = new Set([
     "voxis_run_task",
     "voxis_task_status",
     "voxis_tasks",
-    "voxis_decide",
     "voxis_stop",
     "voxis_set_mode",
 ]);
