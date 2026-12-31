@@ -1831,6 +1831,19 @@ const BLOCS = [
             `CREATE INDEX IF NOT EXISTS idx_samii_agents_externes_workspace
                 ON samii_agents_externes (workspace_id, statut)
                 WHERE workspace_id IS NOT NULL`,
+            `CREATE TABLE IF NOT EXISTS samii_agents_externes_echanges (
+                id BIGSERIAL PRIMARY KEY,
+                agent_id BIGINT NOT NULL REFERENCES samii_agents_externes(id) ON DELETE CASCADE,
+                user_id TEXT NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                request_id TEXT,
+                success BOOLEAN NOT NULL DEFAULT false,
+                http_status INTEGER,
+                erreur TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )`,
+            `CREATE INDEX IF NOT EXISTS idx_samii_agents_echanges_scope
+                ON samii_agents_externes_echanges (user_id, workspace_id, agent_id, created_at DESC)`,
         ],
     },
 ];
@@ -1889,7 +1902,7 @@ const A_VERROUILLER = [
     "connecteurs",
     "apps", "app_installations",
     "api_cles", "webhooks_sortants", "api_journal",
-    "samii_agents_externes",
+    "samii_agents_externes", "samii_agents_externes_echanges",
     "desktop_enrollments", "desktop_devices",
     "academie_acceptations", "academie_transactions",
     "portefeuille_mouvements", "portefeuille_retraits",
