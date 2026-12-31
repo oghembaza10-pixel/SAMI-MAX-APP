@@ -37,6 +37,13 @@ function lireDecision(raw) {
     }
 }
 
+// Les demandes de vision doivent passer par le planner/Gemini afin que
+// `analyser_ecran` déclenche réellement Voxis. Qwen local ne reçoit aucune
+// image et ne doit jamais improviser une réponse sur un écran qu’il ne voit pas.
+function demandeVisionEcran(message) {
+    return /(?:\b(?:mon|ma|cet|l['’]?)?\s*écran\b|\bce que tu vois\b|\bqu['’]est-ce que tu vois\b|\bque vois-tu\b|\bfenêtre active\b)/i.test(String(message || ""));
+}
+
 function creerInferenceLocale({
     db = dbDefaut,
     desktopTasks = desktopTasksDefaut,
@@ -91,6 +98,8 @@ function creerInferenceLocale({
             || (!userId && !workspaceId)
             || typeof message !== "string" || !message.trim()) return null;
         if (context.piece?.base64 || context.piece?.mimeType) return null;
+        // Ne laisse pas le cerveau local répondre à la place de Voxis.
+        if (demandeVisionEcran(message)) return null;
 
         try {
             const device = await trouverAppareil({ userId, workspaceId });
