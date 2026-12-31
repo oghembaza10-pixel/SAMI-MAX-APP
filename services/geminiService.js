@@ -727,6 +727,17 @@ const TOOLS = [
     {
         functionDeclarations: [
             {
+                name: "analyser_ecran",
+                description: "Observe l'écran de l'ordinateur associé au compte SAMII et répond à une question sur ce qui est actuellement visible. Utilise cet outil lorsque l'utilisateur demande ce qu'il y a à l'écran, demande de lire une fenêtre, un message ou un contenu affiché. N'affirme jamais avoir vu l'écran si l'outil échoue.",
+                parameters: {
+                    type: "OBJECT",
+                    properties: {
+                        question: { type: "STRING", description: "Question précise sur le contenu actuellement affiché à l'écran." },
+                    },
+                    required: ["question"],
+                },
+            },
+            {
                 name: "confirmer_commande",
                 description: "Confirme une commande client existante quand le client ou le marchand le demande explicitement.",
                 parameters: {
