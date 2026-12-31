@@ -44,6 +44,27 @@ const { creerConnecteurCloud } = require("../desktop-bridge/agent");
     assert.equal(result.text, '{"mode":"guide","summary":"Aucun clic effectué"}');
     assert.equal(result.text.includes("NE_DOIT_PAS_PARTIR_AU_CLOUD"), false);
 
+    const bridgeSansTexte = creerConnecteurCloud({
+        fetchImpl,
+        cloudUrl: "https://samii.example",
+        tokenStore: { async load() { return "a".repeat(48); }, async save() {}, async clear() {} },
+        voxisClient: {
+            async appelerOutil() {
+                return { content: [{ type: "image", data: "JPEG_SECRET_TEST", mimeType: "image/jpeg" }] };
+            },
+        },
+        logger: { log() {}, warn() {} },
+    });
+    await bridgeSansTexte.traiterMission({
+        id: "92",
+        task_type: "voxis.mcp",
+        payload: { tool: "voxis_observe", arguments: {} },
+    });
+    const resultSansTexte = JSON.parse(posted[1].options.body);
+    assert.equal(resultSansTexte.ok, false);
+    assert.equal(resultSansTexte.text, undefined);
+    assert.equal(JSON.stringify(resultSansTexte).includes("JPEG_SECRET_TEST"), false);
+
     console.log("OK — mission Cloud vers Voxis : appel MCP et exclusion des images vérifiés.");
 })().catch((error) => {
     console.error("ÉCHEC — mission Cloud vers Voxis :", error);
