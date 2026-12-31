@@ -19,6 +19,20 @@ const {
         { role: "model", message: "Bonjour" },
     ]), /INTERLOCUTEUR : Salut[\s\S]*SAMII : Bonjour/);
 
+    // Une demande de vision ne doit jamais être traitée par Qwen local :
+    // elle doit remonter au planner pour appeler analyser_ecran/Voxis.
+    let visionDbCalls = 0;
+    const visionBypass = creerInferenceLocale({
+        db: { async query() { visionDbCalls++; throw new Error("Qwen ne doit pas être appelé"); } },
+        desktopTasks, promptBuilder: async () => "prompt",
+    });
+    assert.equal(await visionBypass.repondre({
+        message: "Que vois-tu sur mon écran ?",
+        context: { userId: "u-1", workspaceId: "ws-1", audience: "souverain" },
+        useTools: true,
+    }), null);
+    assert.equal(visionDbCalls, 0);
+
     let sql = "";
     let params = [];
     let missionPrompt = "";
