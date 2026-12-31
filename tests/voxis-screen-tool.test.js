@@ -53,6 +53,8 @@ const desktopTasks = require("../services/desktopTasks");
         assert.equal(visionRapide, "L'écran affiche le QG SAMII.");
         assert.equal(visionArgs.name, "analyser_ecran");
         assert.equal(visionArgs.args.question, "Que vois-tu sur mon écran ?");
+        assert.equal(await planner.traiterVisionSiDemandee("Que vois-tu sur mon écran ?", { audience: "client" }), null);
+        assert.equal(await planner.traiterVisionSiDemandee("Que vois-tu sur mon écran ?", { audience: "souverain", allowActions: false }), null);
         planner.executeFunction = originalExecute;
 
         const noIdentity = await planner.analyserEcran({ question: "Lis l'écran." }, {});
