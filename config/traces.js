@@ -150,6 +150,9 @@ const OUTILS = {
     // ── LIRE SES PROPRES DONNÉES ─────────────────────────────────────────
     // `GRATUITS` : « lire ses propres données ». Rien n'est créé, rien n'est
     // jugé — SAMII regarde ce qui est déjà là.
+    analyser_ecran: {
+        verbe: "observe", libelle: "a observé l’écran", tracer: true,
+    },
     resume_journee: {
         verbe: "observe", libelle: "a fait le point de la journée", tracer: true,
     },
