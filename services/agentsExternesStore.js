@@ -121,7 +121,7 @@ async function obtenir({ userId, workspaceId, id }) {
 async function changerStatut({ userId, workspaceId, id, statut }) {
     if (!STATUTS.has(statut)) throw new Error("Statut d'agent non autorisé.");
     const rows = await db.query(
-        `UPDATE samii_agents_externes SET statut = $3, updated_at = NOW()
+        `UPDATE samii_agents_externes SET statut = $4, updated_at = NOW()
           WHERE user_id = $1 AND workspace_id = $2 AND id = $3
           RETURNING id, nom, endpoint_url, statut, confiance, updated_at`,
         [userId, workspaceId, id, statut],
