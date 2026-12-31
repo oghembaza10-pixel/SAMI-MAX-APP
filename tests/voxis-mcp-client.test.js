@@ -9,7 +9,7 @@ function reponse(status, payload, contentType = "application/json") {
         ok: status >= 200 && status < 300,
         headers: { get(name) { return name.toLowerCase() === "content-type" ? contentType : null; } },
         async json() { return payload; },
-        async text() { return "event: message\ndata: " + JSON.stringify(payload) + "\n\n"; },
+        async text() { return "event: message\n" + "data: " + JSON.stringify(payload) + "\n\n"; },
     };
 }
 
