@@ -1806,7 +1806,7 @@ const BLOCS = [
             `CREATE TABLE IF NOT EXISTS samii_agents_externes (
                 id BIGSERIAL PRIMARY KEY,
                 user_id TEXT NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
-                workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
                 nom TEXT NOT NULL,
                 description TEXT NOT NULL DEFAULT '',
                 endpoint_url TEXT NOT NULL,
