@@ -300,9 +300,9 @@ function tempsRestant(echeance) {
 // Le délai d'UN appel : le temps qui reste, plafonné aux 60 s d'origine, et
 // jamais sous 1 s — un délai de 3 ms ferait échouer un appel qui n'a même
 // pas eu le temps d'ouvrir sa connexion, et ferait accuser le fournisseur.
-function delaiDeLAppel(echeance) {
+function delaiDeLAppel(echeance, maximum = 60000) {
     const reste = tempsRestant(echeance);
-    return reste === null ? 60000 : Math.max(1000, Math.min(60000, reste));
+    return reste === null ? maximum : Math.max(1000, Math.min(maximum, reste));
 }
 
 async function postWithRotation(body, options = {}) {
@@ -364,7 +364,7 @@ async function postWithRotation(body, options = {}) {
             const reponse = await axios.post(urlFor(flux, options.modele), body, {
                 headers: entetesAvec(KEYS[i]),
                 timeout: options.echeance
-                    ? Math.min(12000, delaiDeLAppel(options.echeance))
+                    ? delaiDeLAppel(options.echeance, 12000)
                     : 60000,
                 ...(flux ? { responseType: "stream" } : {}),
             });
