@@ -20,6 +20,7 @@
 const internes = require("../config/agents");
 const competencesExternes = require("./competencesAgents");
 const moteurs = require("../config/moteurs");
+const agentsExternesStore = require("./agentsExternesStore");
 
 const TYPES = Object.freeze({
     AGENT_INTERNE: "agent_interne",
@@ -159,6 +160,47 @@ function catalogue() {
     };
 }
 
+
+/**
+ * Catalogue destiné à un compte connecté : ajoute uniquement les agents
+ * tiers enregistrés par CE compte (et, si demandé, dans CE workspace).
+ */
+async function cataloguePourCompte({ userId, workspaceId = null } = {}) {
+    if (!userId) throw new Error("Compte SAMII requis pour consulter les agents externes.");
+    const resultat = catalogue();
+    const lignes = await agentsExternesStore.lister({ userId, workspaceId });
+    resultat.agentsExternes = lignes.map((agent) => ({
+        id: String(agent.id),
+        type: TYPES.AGENT_EXTERNE,
+        nom: String(agent.nom || ""),
+        description: String(agent.description || ""),
+        endpoint: String(agent.endpoint_url || ""),
+        protocol: String(agent.protocol || "a2a"),
+        protocolVersion: agent.protocol_version || null,
+        version: agent.agent_version || null,
+        skills: Array.isArray(agent.skills) ? agent.skills.map(skill => ({ ...skill })) : [],
+        capabilities: agent.capabilities && typeof agent.capabilities === "object" ? { ...agent.capabilities } : {},
+        statut: agent.statut,
+        confiance: agent.confiance,
+        derniereVerification: agent.derniere_verification || null,
+    }));
+    return resultat;
+}
+
+async function obtenirAgentExterne({ userId, id }) {
+    const agent = await agentsExternesStore.obtenir({ userId, id });
+    if (!agent) return null;
+    return {
+        id: String(agent.id), type: TYPES.AGENT_EXTERNE,
+        nom: String(agent.nom || ""), description: String(agent.description || ""),
+        endpoint: String(agent.endpoint_url || ""), protocol: agent.protocol,
+        protocolVersion: agent.protocol_version || null, version: agent.agent_version || null,
+        skills: Array.isArray(agent.skills) ? agent.skills.map(skill => ({ ...skill })) : [],
+        capabilities: agent.capabilities && typeof agent.capabilities === "object" ? { ...agent.capabilities } : {},
+        statut: agent.statut, confiance: agent.confiance,
+    };
+}
+
 /**
  * Vérifie les liens entre les registres existants sans exécuter de mission.
  * Les anomalies sont descriptives : aucune réparation automatique.
@@ -219,6 +261,8 @@ function obtenir(type, id) {
 module.exports = {
     TYPES,
     catalogue,
+    cataloguePourCompte,
+    obtenirAgentExterne,
     obtenir,
     listeAgentsInternes,
     agentInterne,
