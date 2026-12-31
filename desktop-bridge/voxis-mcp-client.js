@@ -1,11 +1,12 @@
 "use strict";
 
-// Client MCP local vers Voxis. Cette première couche reste volontairement
-// limitée aux observations et aux missions sans action réelle (dry-run/guide).
-// Elle n'ouvre aucun port et refuse toute destination non-loopback.
+// Client MCP local vers Voxis. Voxis expose son endpoint JSON-RPC directement :
+// pas de handshake initialize, pas de session MCP et pas de version négociée.
+// Le client reste strictement limité à loopback et aux outils autorisés.
 
 const OUTILS_AUTORISES = new Set([
     "voxis_observe",
+    "voxis_decide",
     "voxis_run_task",
     "voxis_task_status",
     "voxis_tasks",
@@ -41,75 +42,39 @@ function creerClientVoxisMcp({
     }
 
     let sequence = 0;
-    let protocolVersion = null;
-    let sessionId = null;
-    let initialized = false;
+    let derniereReponse = null;
 
-    async function envoyer(message, { notification = false } = {}) {
-        const headers = {
-            "Authorization": "Bearer " + token,
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-        };
-        if (protocolVersion) headers["MCP-Protocol-Version"] = protocolVersion;
-        if (sessionId) headers["Mcp-Session-Id"] = sessionId;
-
+    async function requete(method, params = {}) {
+        const id = ++sequence;
         const response = await fetchImpl(endpoint, {
             method: "POST",
-            headers,
-            body: JSON.stringify(message),
+            headers: {
+                "Authorization": "Bearer " + token,
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+            },
+            body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
             signal: AbortSignal.timeout(timeoutMs),
         });
         if (response.status === 401) throw new Error("Jeton Voxis MCP refusé.");
-        if (!response.ok && response.status !== 202) {
-            throw new Error("Voxis MCP HTTP " + response.status + ".");
-        }
-        const sid = response.headers?.get?.("mcp-session-id");
-        if (sid) sessionId = sid;
-        if (notification || response.status === 202 || response.status === 204) return null;
-
+        if (!response.ok) throw new Error("Voxis MCP HTTP " + response.status + ".");
         const type = response.headers?.get?.("content-type") || "";
         let payload;
         if (type.includes("text/event-stream")) {
             const raw = await response.text();
-            const events = raw.split(/\r?\n/).filter((line) => line.startsWith("data:"));
-            for (const event of events) {
-                const value = event.slice(5).trim();
-                if (value && value !== "[DONE]") {
-                    try { payload = JSON.parse(value); } catch { /* événement non JSON ignoré */ }
-                }
+            for (const line of raw.split(/\r?\n/)) {
+                if (!line.startsWith("data:")) continue;
+                const value = line.slice(5).trim();
+                if (!value || value === "[DONE]") continue;
+                try { payload = JSON.parse(value); } catch { /* événement non JSON */ }
             }
         } else {
             payload = await response.json();
         }
-        if (!payload || typeof payload !== "object") throw new Error("Réponse MCP vide ou illisible.");
+        if (!payload || typeof payload !== "object") throw new Error("Réponse MCP Voxis vide ou illisible.");
         if (payload.error) throw new Error("Erreur MCP " + payload.error.code + " : " + payload.error.message);
-        return payload;
-    }
-
-    async function initialiser() {
-        if (initialized) return;
-        const payload = await envoyer({
-            jsonrpc: "2.0",
-            id: ++sequence,
-            method: "initialize",
-            params: {
-                protocolVersion: "2025-06-18",
-                capabilities: {},
-                clientInfo: { name: "samii-desktop-bridge", version: "0.1.0" },
-            },
-        });
-        const negotiated = payload?.result?.protocolVersion;
-        if (typeof negotiated !== "string") throw new Error("Négociation MCP Voxis invalide.");
-        protocolVersion = negotiated;
-        await envoyer({ jsonrpc: "2.0", method: "notifications/initialized" }, { notification: true });
-        initialized = true;
-    }
-
-    async function requete(method, params = {}) {
-        await initialiser();
-        const payload = await envoyer({ jsonrpc: "2.0", id: ++sequence, method, params });
-        if (!payload || payload.id !== sequence) throw new Error("Identifiant de réponse MCP incorrect.");
+        if (payload.id !== id) throw new Error("Identifiant de réponse MCP incorrect.");
+        derniereReponse = Date.now();
         return payload.result;
     }
 
@@ -131,6 +96,24 @@ function creerClientVoxisMcp({
             }
             args = { text: args.text.trim(), mode: args.mode };
         }
+        if (name === "voxis_decide") {
+            if (!Array.isArray(args.questions) || args.questions.length < 1 || args.questions.length > 10
+                || args.questions.some((q) => !q || typeof q !== "object" || Array.isArray(q)
+                    || typeof q.name !== "string" || !q.name.trim() || q.name.length > 120
+                    || typeof q.instructions !== "string" || !q.instructions.trim() || q.instructions.length > 1000
+                    || (q.kind !== undefined && !["predicate", "choice", "score"].includes(q.kind))
+                    || (q.options !== undefined && q.options !== null
+                        && (!Array.isArray(q.options) || q.options.length > 20
+                            || q.options.some((v) => typeof v !== "string" || v.length > 200)))
+                    || (q.levels !== undefined && q.levels !== null
+                        && (!Number.isInteger(q.levels) || q.levels < 2 || q.levels > 10)))) {
+                throw new Error("Questions Voxis invalides : 1 à 10 questions avec name et instructions sont requises.");
+            }
+            args = { questions: args.questions };
+        }
+        if (name === "voxis_task_status" && (!Number.isInteger(args.id) || args.id < 0)) {
+            throw new Error("Identifiant de tâche Voxis invalide.");
+        }
         if (name === "voxis_set_mode" && !["dry-run", "guide"].includes(args.mode)) {
             throw new Error("SAMII ne peut sélectionner que dry-run ou guide.");
         }
@@ -140,10 +123,10 @@ function creerClientVoxisMcp({
     }
 
     return {
-        initialiser,
+        initialiser: async () => true, // compatibilité avec les anciens appelants
         listerOutils,
         appelerOutil,
-        etat: () => ({ initialized, protocolVersion, sessionActive: Boolean(sessionId) }),
+        etat: () => ({ initialized: derniereReponse !== null, protocolVersion: "Voxis JSON-RPC direct", sessionActive: false }),
     };
 }
 

@@ -43,7 +43,7 @@ async function creerMission({ db, deviceId, userId, workspaceId = null, communau
 }
 
 async function creerMissionVoxis({ db, deviceId, userId, workspaceId = null, communaute, tool, args = {} }) {
-    const outils = new Set(["voxis_observe", "voxis_run_task", "voxis_task_status", "voxis_tasks", "voxis_stop", "voxis_set_mode"]);
+    const outils = new Set(["voxis_observe", "voxis_decide", "voxis_run_task", "voxis_task_status", "voxis_tasks", "voxis_stop", "voxis_set_mode"]);
     if (!idValide(deviceId) || !userId || typeof communaute !== "string"
         || !/^[a-z0-9-]{1,64}$/.test(communaute) || !outils.has(tool)
         || !args || typeof args !== "object" || Array.isArray(args)) {
@@ -52,6 +52,16 @@ async function creerMissionVoxis({ db, deviceId, userId, workspaceId = null, com
     if (tool === "voxis_run_task" && (typeof args.text !== "string" || !args.text.trim()
         || args.text.length > 4000 || !["dry-run", "guide"].includes(args.mode))) {
         return { ok: false, status: 400, error: "Mission Voxis limitée aux modes dry-run et guide." };
+    }
+    if (tool === "voxis_decide" && (!Array.isArray(args.questions) || args.questions.length < 1 || args.questions.length > 10
+        || args.questions.some((q) => !q || typeof q !== "object" || Array.isArray(q)
+            || typeof q.name !== "string" || !q.name.trim() || q.name.length > 120
+            || typeof q.instructions !== "string" || !q.instructions.trim() || q.instructions.length > 1000
+            || (q.kind !== undefined && !["predicate", "choice", "score"].includes(q.kind))
+            || (q.options !== undefined && q.options !== null && (!Array.isArray(q.options) || q.options.length > 20
+                || q.options.some((v) => typeof v !== "string" || v.length > 200)))
+            || (q.levels !== undefined && q.levels !== null && (!Number.isInteger(q.levels) || q.levels < 2 || q.levels > 10))))) {
+        return { ok: false, status: 400, error: "Questions Voxis invalides." };
     }
     if (tool === "voxis_set_mode" && !["dry-run", "guide"].includes(args.mode)) {
         return { ok: false, status: 400, error: "Mode Voxis non autorisé." };

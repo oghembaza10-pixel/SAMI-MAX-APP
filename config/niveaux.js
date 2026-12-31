@@ -52,6 +52,7 @@
 // c'est un garde-fou existant qu'on ne touche pas (voir plus bas).
 const FAMILLES = {
     lecture: [
+        "analyser_ecran",
         "resume_journee",
         "consulter_gmail",
         "consulter_agenda",

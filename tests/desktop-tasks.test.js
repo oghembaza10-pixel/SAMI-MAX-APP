@@ -33,6 +33,31 @@ const tasks = require("../services/desktopTasks");
     });
     assert.equal(badId.status, 400);
 
+
+    let voxisParams;
+    const voxisMission = await tasks.creerMissionVoxis({
+        db: { async query(sql, params) {
+            voxisParams = params;
+            assert.match(sql, /'voxis\.mcp'/);
+            return [{ id: "92", status: "queued" }];
+        } },
+        deviceId: "42", userId: "u-1", workspaceId: "ws-1", communaute: "samii",
+        tool: "voxis_decide",
+        args: { questions: [{ name: "screen", instructions: "Décris la fenêtre active." }] },
+    });
+    assert.equal(voxisMission.ok, true);
+    assert.equal(voxisParams[4], "voxis_decide");
+    assert.deepEqual(JSON.parse(voxisParams[5]), {
+        questions: [{ name: "screen", instructions: "Décris la fenêtre active." }],
+    });
+
+    const invalidVoxis = await tasks.creerMissionVoxis({
+        db: { async query() { throw new Error("ne doit pas appeler la DB"); } },
+        deviceId: "42", userId: "u-1", communaute: "samii",
+        tool: "voxis_decide", args: { questions: [] },
+    });
+    assert.equal(invalidVoxis.status, 400);
+
     let readParams;
     const ownedTask = await tasks.lireMission({
         db: { async query(sql, params) {

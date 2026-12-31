@@ -593,12 +593,15 @@ async function eprouverLeRepli() {
 // 13. NON-RÉGRESSION DU CHAT N°1 (le marchand connecté)
 // ══════════════════════════════════════════════════════════════════════════
 {
-    // Le chat du QG parle à l'audience `souverain`, et elle doit garder ses
-    // dix-sept outils. Si ce nombre bouge, ce n'est pas le chantier G.
+    // Le chat du QG parle à l'audience `souverain`. Voxis ajoute une lecture
+    // locale du propre écran, sans élargir les droits de l'audience client.
     const souverain = AUDIENCES.outilsDe("souverain");
-    verifier(souverain.length === 17,
-        `l'audience souveraine porte ${souverain.length} outils au lieu de 17 : ` +
-        "le chantier G ne devait toucher ni l'audience ni les permissions");
+    verifier(souverain.length === 18 && souverain.includes("analyser_ecran"),
+        `l'audience souveraine porte ${souverain.length} outils au lieu de 18, ou sans analyser_ecran`);
+    const clientApresVoxis = AUDIENCES.outilsDe("client");
+    verifier(clientApresVoxis.every((o) => N.FAMILLES.commerce.includes(o))
+        && !clientApresVoxis.includes("analyser_ecran"),
+        "Voxis a élargi les permissions de l'audience client");
 
     // Au sommet, le marchand tient tout ce que l'audience lui accorde ET que
     // le niveau porte — l'intersection, pas plus, pas moins.
