@@ -38,7 +38,7 @@ const carte = {
 (async () => {
     assert.strictEqual(store.endpointSecurise("https://agents.example.org/a2a"), "https://agents.example.org/a2a");
     for (const url of ["http://agents.example.org", "https://localhost/a2a", "https://127.0.0.1/a2a",
-        "https://user:pass@agents.example.org/a2a", "https://agents.example.org/a2a#fragment"]) {
+        "https://user:pass@agents.example.org/a2a", "https://agents.example.org/a2a#fragment", "https://agents.example.org/a2a?token=x"]) {
         assert.throws(() => store.endpointSecurise(url), /HTTPS publique/);
     }
     assert.throws(() => store.carteValide({ ...carte, supportedInterfaces: [] }), /incomplète/);
