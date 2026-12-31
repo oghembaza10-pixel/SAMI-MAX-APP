@@ -1824,7 +1824,7 @@ const BLOCS = [
                 derniere_activite TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                UNIQUE (user_id, endpoint_url)
+                UNIQUE (user_id, workspace_id, endpoint_url)
             )`,
             `CREATE INDEX IF NOT EXISTS idx_samii_agents_externes_user
                 ON samii_agents_externes (user_id, statut, updated_at DESC)`,
