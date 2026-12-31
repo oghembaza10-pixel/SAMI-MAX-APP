@@ -99,6 +99,8 @@ const JAMAIS_OUVERTES = {
     api_cles: "les clés des partenaires",
     webhooks_sortants: "les secrets de signature HMAC",
     tendances_video_sources: "des clés d'API tierces",
+    samii_apprentissages_evaluations: "les contrôles et décisions d’apprentissage par compte",
+    samii_methodes_validees: "les méthodes validées et leur provenance",
     desktop_enrollments: "des codes d'enrôlement à usage unique",
     desktop_devices: "les empreintes des jetons des appareils locaux",
 };

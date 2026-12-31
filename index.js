@@ -665,6 +665,7 @@ app.use("/samii/oracle-financier", requireAuth, require("./routes/oraclefinancie
 app.use("/samii",     requireAuth, require("./routes/samii-mode"));
 // Registre privé des agents externes, cloisonné au compte et au QG actif.
 app.use("/samii/agents-externes", requireAuth, require("./routes/agents-externes"));
+app.use("/samii/apprentissage", requireAuth, require("./routes/agent-learning"));
 // SAMII JARVIS — la bulle de cristal. Volontairement HORS de /samii : ce
 // préfixe appartient au module `assistant`, que les partenaires ont, et
 // cette page raconte l'activité d'un compte. Sous /samii elle se serait
