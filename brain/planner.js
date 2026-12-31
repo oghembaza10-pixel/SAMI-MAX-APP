@@ -8,6 +8,8 @@ const commerceEngine = require("../engines/commerceEngine");
 const factureService = require("../services/factureService");
 const compteurIA = require("../services/compteurIA");
 const inferenceLocale = require("../services/desktopInference");
+const desktopTasks = require("../services/desktopTasks");
+const db = require("../services/db");
 
 // ── CONVERSATION OU GÉNÉRATION ? ─────────────────────────────────────────
 //
@@ -151,6 +153,9 @@ class SamiiPlanner {
 
     async executerOutil(name, args, context = {}) {
         switch (name) {
+            case "analyser_ecran":
+                return await this.analyserEcran(args, context);
+
             case "confirmer_commande":
                 return await commerceEngine.confirmTelegramOrder({ payload: { orderId: args.orderId } });
 
@@ -220,6 +225,75 @@ class SamiiPlanner {
 
             default:
                 return { success: false, error: `Fonction inconnue : ${name}` };
+        }
+    }
+
+    // ── VISION DU POSTE LOCAL, PAR LE PONT DESKTOP ──────────────────────
+    // Le Cloud ne contacte jamais 127.0.0.1 du navigateur. Il dépose une
+    // mission dans la file sécurisée ; le Desktop Bridge local l'exécute
+    // auprès de Voxis et ne renvoie au Cloud que le texte de voxis_decide.
+    async analyserEcran(args = {}, context = {}) {
+        const userId = context?.identite?.userId;
+        const workspaceId = context?.identite?.workspaceId || context?.workspaceId || null;
+        const communaute = context?.communaute || String(process.env.COMMUNAUTE_PAR_DEFAUT || "samii").toLowerCase();
+        const question = typeof args.question === "string" ? args.question.trim() : "";
+        if (!userId || !question || question.length > 1000) {
+            return { success: false, error: "Je ne peux pas identifier ton compte ou la question sur l'écran est invalide." };
+        }
+        try {
+            const appareils = await db.query(
+                `SELECT id FROM desktop_devices
+                  WHERE user_id = $1 AND community_slug = $2
+                    AND workspace_id IS NOT DISTINCT FROM $3
+                    AND revoked_at IS NULL
+                    AND created_at > NOW() - INTERVAL '90 days'
+                  ORDER BY last_seen_at DESC NULLS LAST, created_at DESC
+                  LIMIT 1`,
+                [userId, communaute, workspaceId],
+            );
+            if (!appareils.length) {
+                return { success: false, error: "Aucun Desktop Bridge actif n'est associé à ce QG. Connecte ton ordinateur à SAMII puis réessaie." };
+            }
+            const mission = await desktopTasks.creerMissionVoxis({
+                db, deviceId: appareils[0].id, userId, workspaceId, communaute,
+                tool: "voxis_decide",
+                args: { questions: [{
+                    name: "screen_question",
+                    kind: "choice",
+                    instructions: question,
+                    options: ["Réponds précisément à la question à partir de l'écran actuellement visible. Si l'information n'est pas visible, dis-le explicitement."],
+                }] },
+            });
+            if (!mission.ok) return { success: false, error: mission.error || "Impossible de transmettre la demande à Voxis." };
+
+            const echeance = Date.now() + 45000;
+            while (Date.now() < echeance) {
+                const etat = await desktopTasks.lireMission({
+                    db, taskId: mission.task.id, userId, workspaceId, communaute,
+                });
+                if (!etat) return { success: false, error: "La mission Voxis est introuvable." };
+                if (etat.status === "succeeded") {
+                    const text = typeof etat.result?.text === "string" ? etat.result.text.trim() : "";
+                    return text
+                        ? { success: true, observation: text }
+                        : { success: false, error: "Voxis a terminé sans renvoyer de description exploitable." };
+                }
+                if (etat.status === "failed") {
+                    const raisons = {
+                        voxis_unavailable: "Voxis n'est pas démarré sur ton ordinateur.",
+                        voxis_policy_denied: "Voxis a refusé cette demande selon son mode de sécurité.",
+                        voxis_result_too_large: "La réponse de Voxis est trop volumineuse.",
+                        voxis_mcp_error: "Voxis n'a pas pu analyser l'écran.",
+                    };
+                    return { success: false, error: raisons[etat.error_code] || "La mission Voxis a échoué." };
+                }
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+            }
+            await desktopTasks.annulerMission({ db, taskId: mission.task.id, userId, workspaceId, communaute });
+            return { success: false, error: "Voxis n'a pas répondu dans les 45 secondes. Vérifie que le Desktop Bridge et Voxis sont actifs." };
+        } catch (err) {
+            console.error("❌ Planner.analyserEcran :", err.message);
+            return { success: false, error: "La connexion au Desktop Bridge est momentanément indisponible." };
         }
     }
 
