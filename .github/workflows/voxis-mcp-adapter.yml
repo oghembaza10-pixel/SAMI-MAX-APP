@@ -3,8 +3,11 @@ name: SAMII Voxis MCP adapter
 on:
   pull_request:
     paths:
-      - "desktop-bridge/voxis-mcp-client.js"
-      - "tests/voxis-mcp-client.test.js"
+      - "desktop-bridge/**"
+      - "services/desktopTasks.js"
+      - "routes/desktop-bridge.js"
+      - "tests/voxis-*.test.js"
+      - "tests/desktop-bridge-cloud.test.js"
       - ".github/workflows/voxis-mcp-adapter.yml"
   push:
     branches:
@@ -23,6 +26,16 @@ jobs:
         with:
           node-version: "22"
       - name: Vérifier la syntaxe
-        run: node --check desktop-bridge/voxis-mcp-client.js && node --check tests/voxis-mcp-client.test.js
-      - name: Tester le client MCP Voxis en simulation
+        run: |
+          node --check desktop-bridge/voxis-mcp-client.js
+          node --check desktop-bridge/agent.js
+          node --check services/desktopTasks.js
+          node --check routes/desktop-bridge.js
+          node --check tests/voxis-mcp-client.test.js
+          node --check tests/voxis-cloud-mission.test.js
+      - name: Tester le client MCP Voxis
         run: node tests/voxis-mcp-client.test.js
+      - name: Tester le relais de mission Voxis
+        run: node tests/voxis-cloud-mission.test.js
+      - name: Vérifier le Desktop Bridge existant
+        run: node tests/desktop-bridge-cloud.test.js
