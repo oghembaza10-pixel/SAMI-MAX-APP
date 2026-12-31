@@ -42,7 +42,7 @@ const carte = {
 
     const enregistre = await store.enregistrerCarte({ userId: "user-1", workspaceId: "ws-1", carte });
     assert.strictEqual(enregistre.statut, "pending");
-    assert.match(appels[0].sql, /ON CONFLICT \(user_id, endpoint_url\) DO UPDATE/);
+    assert.match(appels[0].sql, /ON CONFLICT \\(user_id, workspace_id, endpoint_url\\) DO UPDATE/);
     assert.strictEqual(appels[0].params[0], "user-1");
     assert.strictEqual(appels[0].params[7], JSON.stringify([{ id: "catalogue", name: "Catalogue", description: "Recherche", tags: ["commerce"] }]));
     assert.strictEqual(appels[0].params[8], JSON.stringify({ streaming: false, pushNotifications: false }));
