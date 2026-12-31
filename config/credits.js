@@ -199,6 +199,8 @@ const GRATUITS = {
     // vous — et pénaliserait le client qui hésite entre deux horaires.
     proposer_creneaux_rdv: "c'est l'étape avant le rendez-vous, qui est déjà payant",
     // Lire ses propres affaires. Voir l'en-tête de ce fichier.
+    // Observer son propre écran : lecture locale, sans action ni écriture.
+    analyser_ecran: "lire son propre écran via son Desktop Bridge",
     resume_journee: "lire ses propres données",
     consulter_gmail: "lire ses propres données",
     consulter_agenda: "lire ses propres données",
