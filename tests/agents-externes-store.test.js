@@ -11,7 +11,7 @@ require.cache[dbPath] = {
                 return [{ id: 7, user_id: params[0], nom: params[2], endpoint_url: params[4], statut: "pending" }];
             }
             if (/SELECT .*samii_agents_externes/i.test(sql)) return [];
-            if (/UPDATE samii_agents_externes/i.test(sql)) return [{ id: params[1], statut: params[2] }];
+            if (/UPDATE samii_agents_externes/i.test(sql)) return [{ id: params[2], statut: params[3] }];
             return [];
         },
     },
@@ -49,8 +49,8 @@ const carte = {
 
     await store.lister({ userId: "user-1", workspaceId: "ws-1", statut: "pending" });
     assert.match(appels[1].sql, /user_id = \$1 AND workspace_id = \$2 AND statut = \$3/);
-    assert.strictEqual(await store.changerStatut({ userId: "user-1", id: 7, statut: "active" }).then(x => x.statut), "active");
-    await assert.rejects(store.changerStatut({ userId: "user-1", id: 7, statut: "trusted" }), /non autorisé/);
+    assert.strictEqual(await store.changerStatut({ userId: "user-1", workspaceId: "ws-1", id: 7, statut: "active" }).then(x => x.statut), "active");
+    await assert.rejects(store.changerStatut({ userId: "user-1", workspaceId: "ws-1", id: 7, statut: "trusted" }), /non autorisé/);
 
     const sql = schema.BLOCS.flatMap(b => b.sql).join("\n");
     assert.match(sql, /CREATE TABLE IF NOT EXISTS samii_agents_externes/);
