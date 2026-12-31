@@ -1846,6 +1846,51 @@ const BLOCS = [
                 ON samii_agents_externes_echanges (user_id, workspace_id, agent_id, created_at DESC)`,
         ],
     },
+
+    {
+        nom: "apprentissage contrôlé SAMII",
+        sql: [
+            `CREATE TABLE IF NOT EXISTS samii_apprentissages_evaluations (
+                id BIGSERIAL PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                mission_id TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('interne', 'externe')),
+                agent_source_id TEXT,
+                criteres JSONB NOT NULL DEFAULT '[]'::jsonb,
+                controles JSONB NOT NULL DEFAULT '[]'::jsonb,
+                score SMALLINT NOT NULL DEFAULT 0 CHECK (score BETWEEN 0 AND 100),
+                verdict TEXT NOT NULL CHECK (verdict IN ('conforme', 'a_revoir')),
+                validation_humaine TEXT NOT NULL DEFAULT 'en_attente'
+                    CHECK (validation_humaine IN ('en_attente', 'approuve', 'refuse')),
+                reviewer_user_id TEXT,
+                resume TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                reviewed_at TIMESTAMPTZ
+            )`,
+            `CREATE INDEX IF NOT EXISTS idx_samii_apprentissages_scope
+                ON samii_apprentissages_evaluations (user_id, workspace_id, created_at DESC)`,
+            `CREATE TABLE IF NOT EXISTS samii_methodes_validees (
+                id BIGSERIAL PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                evaluation_id BIGINT NOT NULL REFERENCES samii_apprentissages_evaluations(id) ON DELETE RESTRICT,
+                titre TEXT NOT NULL,
+                domaine TEXT NOT NULL,
+                declencheur TEXT NOT NULL,
+                procedure JSONB NOT NULL DEFAULT '[]'::jsonb,
+                limites JSONB NOT NULL DEFAULT '[]'::jsonb,
+                tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+                version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+                statut TEXT NOT NULL DEFAULT 'active' CHECK (statut IN ('active', 'retiree')),
+                approuvee_par TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )`,
+            `CREATE INDEX IF NOT EXISTS idx_samii_methodes_scope
+                ON samii_methodes_validees (user_id, workspace_id, statut, updated_at DESC)`,
+        ],
+    },
 ];
 
 // ── Les élargissements de type ───────────────────────────────────────────
@@ -1903,6 +1948,7 @@ const A_VERROUILLER = [
     "apps", "app_installations",
     "api_cles", "webhooks_sortants", "api_journal",
     "samii_agents_externes", "samii_agents_externes_echanges",
+    "samii_apprentissages_evaluations", "samii_methodes_validees",
     "desktop_enrollments", "desktop_devices",
     "academie_acceptations", "academie_transactions",
     "portefeuille_mouvements", "portefeuille_retraits",
