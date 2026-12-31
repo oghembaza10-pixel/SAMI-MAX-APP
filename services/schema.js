@@ -1889,6 +1889,7 @@ const A_VERROUILLER = [
     "connecteurs",
     "apps", "app_installations",
     "api_cles", "webhooks_sortants", "api_journal",
+    "samii_agents_externes",
     "desktop_enrollments", "desktop_devices",
     "academie_acceptations", "academie_transactions",
     "portefeuille_mouvements", "portefeuille_retraits",
