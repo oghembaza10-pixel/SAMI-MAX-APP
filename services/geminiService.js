@@ -279,19 +279,16 @@ async function lireCorpsDErreur(err) {
 //
 // ⚠️ CE QUE CE CHIFFRE COÛTE, ET C'EST UNE DÉCISION DU PROPRIÉTAIRE.
 //
-// À 10 s, un tour qui avait légitimement besoin de 12 s est coupé et compté
-// comme une panne — le marchand lit « réessaie » pour une question qui
-// allait aboutir. Le commentaire du délai de 60 s, plus bas, dit l'autre
-// côté : « c'est le temps qu'un tour avec outils peut légitimement prendre,
-// et on ne coupe pas une réponse qui allait arriver ». Les deux sont vrais ;
-// 10 s est l'arbitrage choisi, et il tient en UNE ligne à changer.
+// À 30 s, le tour laisse jusqu'à 12 s à Gemini, puis conserve du temps
+// pour les relais. Un fournisseur lent ne doit plus consommer toute
+// l'échéance avant que Groq/OpenRouter puissent être essayés.
 //
 // `let` et non `const` POUR LES TESTS SEULEMENT (voir `__test_reglerBudget`
-// tout en bas) : sans ça, éprouver la borne coûterait 10 s d'attente réelle
+// tout en bas) : sans ça, éprouver la borne coûterait 30 s d'attente réelle
 // par cas, et un test lent finit par ne plus être lancé. La valeur n'est
 // jamais changée en production — rien d'autre que les tests n'appelle ce
 // réglage, et chaque suite tourne dans son propre processus.
-let BUDGET_TOUR_MS = 10000;
+let BUDGET_TOUR_MS = 30000;
 
 // Rend le temps restant, ou `null` quand aucune échéance n'a été posée —
 // `null` et `0` ne veulent pas dire la même chose : `null` = « pas de
@@ -366,7 +363,9 @@ async function postWithRotation(body, options = {}) {
             // comportement sans qu'on l'ait décidé.
             const reponse = await axios.post(urlFor(flux, options.modele), body, {
                 headers: entetesAvec(KEYS[i]),
-                timeout: delaiDeLAppel(options.echeance),
+                timeout: options.echeance
+                    ? Math.min(12000, delaiDeLAppel(options.echeance))
+                    : 60000,
                 ...(flux ? { responseType: "stream" } : {}),
             });
             // Celle-ci a répondu : c'est par elle qu'on commencera la
