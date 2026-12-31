@@ -30,7 +30,7 @@ router.post("/evaluations", async (req, res) => {
     const ctx = contexte(req, res);
     if (!ctx) return;
     try {
-        const evaluation = await learning.evaluerResultat({ ...ctx, ...req.body });
+        const evaluation = await learning.evaluerResultat({ ...req.body, ...ctx });
         return res.status(201).json({ success: true, evaluation });
     } catch (err) {
         return erreur(res, err, "Impossible d'évaluer ce résultat.");
@@ -72,7 +72,7 @@ router.post("/methodes", async (req, res) => {
     const ctx = contexte(req, res);
     if (!ctx) return;
     try {
-        const methode = await learning.enregistrerMethode({ ...ctx, ...req.body });
+        const methode = await learning.enregistrerMethode({ ...req.body, ...ctx });
         return res.status(201).json({ success: true, methode });
     } catch (err) {
         return erreur(res, err, "Impossible d'enregistrer cette méthode.");
