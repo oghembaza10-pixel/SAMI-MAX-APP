@@ -363,9 +363,7 @@ async function postWithRotation(body, options = {}) {
             // comportement sans qu'on l'ait décidé.
             const reponse = await axios.post(urlFor(flux, options.modele), body, {
                 headers: entetesAvec(KEYS[i]),
-                timeout: options.echeance
-                    ? delaiDeLAppel(options.echeance, 12000)
-                    : 60000,
+                timeout: delaiDeLAppel(options.echeance, options.echeance ? 12000 : 60000),
                 ...(flux ? { responseType: "stream" } : {}),
             });
             // Celle-ci a répondu : c'est par elle qu'on commencera la
