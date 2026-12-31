@@ -710,6 +710,7 @@ function marque(html) {
         // tomberaient sur une 404 juste après s'être connectés.
         "/mes-qg": true,
         "/discussions": true, "/samii": true, "/automatisations": true,
+        "/samii/agents-externes": true,
         // « Mes messages » : le courrier laissé sur un profil ou sous une
         // annonce. Sa marketplace ne servirait à rien sans un moyen de
         // parler au vendeur — c'est donc à elle, comme sa communauté.
