@@ -4,6 +4,7 @@
 const express = require("express");
 const router = express.Router();
 const store = require("../services/agentsExternesStore");
+const discovery = require("../services/agentDiscovery");
 
 function contexte(req, res) {
     const userId = req.session?.userId;
@@ -18,6 +19,27 @@ function contexte(req, res) {
     }
     return { userId, workspaceId };
 }
+
+// Découverte A2A depuis une URL fournie par l'utilisateur.
+// Fetch HTTPS uniquement, DNS public épinglé, sans redirection,
+// avec délai et taille maximum. La découverte ne donne aucun droit d'action.
+router.post("/discover", async (req, res) => {
+    const ctx = contexte(req, res);
+    if (!ctx) return;
+    try {
+        const carte = await discovery.decouvrirCarte(req.body?.url);
+        const agent = await store.enregistrerCarte({ ...ctx, carte });
+        return res.status(201).json({ success: true, agent });
+    } catch (err) {
+        const message = String(err.message || "");
+        const client = /URL|HTTPS|Hôte|adresse IP|carte|Carte|endpoint|JSON|Chemin|accès|HTTP|Délai/i.test(message);
+        console.warn("⚠️ Découverte A2A refusée :", message);
+        return res.status(client ? 400 : 502).json({
+            success: false,
+            error: client ? message : "La découverte de cet agent a échoué.",
+        });
+    }
+});
 
 // La carte est fournie par l'utilisateur ou son outil de découverte.
 // Aucun appel réseau sortant n'est fait à cette étape.
