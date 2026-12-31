@@ -5,6 +5,7 @@ const express = require("express");
 const router = express.Router();
 const store = require("../services/agentsExternesStore");
 const discovery = require("../services/agentDiscovery");
+const messaging = require("../services/agentMessaging");
 
 function contexte(req, res) {
     const userId = req.session?.userId;
@@ -70,6 +71,27 @@ router.get("/", async (req, res) => {
     } catch (err) {
         console.error("❌ Liste agents externes :", err.message);
         return res.status(500).json({ success: false, error: "Impossible de lire le registre." });
+    }
+});
+
+// Échange sortant : réservé aux agents activés explicitement par le propriétaire.
+router.post("/:id/message", async (req, res) => {
+    const ctx = contexte(req, res);
+    if (!ctx) return;
+    try {
+        const agent = await store.obtenir({ ...ctx, id: req.params.id });
+        if (!agent) return res.status(404).json({ success: false, error: "Agent introuvable dans cet espace." });
+        const resultat = await messaging.envoyer({ agent, texte: req.body?.message });
+        console.info("🤝 A2A sortant réussi :", { agentId: agent.id, workspaceId: ctx.workspaceId, requestId: resultat.requestId });
+        return res.json({ success: true, agent: { id: agent.id, nom: agent.nom }, resultat });
+    } catch (err) {
+        const message = String(err.message || "");
+        const client = /Agent non autorisé|message|texte|limite|Endpoint A2A|HTTPS/i.test(message);
+        console.warn("⚠️ A2A sortant refusé :", { agentId: req.params.id, workspaceId: ctx.workspaceId, raison: message });
+        return res.status(client ? 400 : 502).json({
+            success: false,
+            error: client ? message : "L'échange avec l'agent distant a échoué.",
+        });
     }
 });
 
