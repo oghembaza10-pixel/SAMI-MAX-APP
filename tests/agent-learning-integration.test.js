@@ -60,6 +60,7 @@ registry.MISSIONS[missionId] = {
         assert.strictEqual(encoreOk.ok, true, "une panne du moteur d'apprentissage ne doit pas faire échouer la mission");
 
         console.log("✅ Intégration apprentissage : missions reliées, identité cloisonnée, panne isolée.");
+        process.exit(0);
     } finally {
         delete registry.AGENTS[agentId];
         delete registry.MISSIONS[missionId];
