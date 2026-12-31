@@ -1034,6 +1034,7 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
 
     async __ask(message, context = {}, history = [], journal = null, bilan = null) {
         try {
+            const messageAvecMethodes = await require("../services/agentMethodesContext").enrichirMessage(message, context);
             // Les outils disponibles (confirmer/annuler une commande, prendre
             // RDV, passer commande) concernent exclusivement une conversation
             // avec un CLIENT d'un marchand — jamais le fondateur qui parle à
@@ -1045,12 +1046,12 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
             // Le cerveau local est essayé en premier pour CHAQUE canal qui
             // passe par le planner. Il délègue à Gemini dès qu’un outil ou une
             // capacité distante est nécessaire, ou si le PC n’est pas en ligne.
-            const localResult = await inferenceLocale.repondre({ message, context, history, useTools });
+            const localResult = await inferenceLocale.repondre({ message: messageAvecMethodes, context, history, useTools });
             if (localResult) {
                 if (bilan) Object.assign(bilan, this.__bilan(localResult));
                 return localResult.text;
             }
-            const result = await gemini.chat({ message, context: tourDeConversation(context), useTools, history });
+            const result = await gemini.chat({ message: messageAvecMethodes, context: tourDeConversation(context), useTools, history });
             // Qui a répondu, et avec quelles capacités. Posé AVANT toute
             // branche : un tour servi par un relais privé de ses outils doit
             // se voir, qu'il finisse en texte ou en appel d'outil.
@@ -1104,7 +1105,7 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
                 }
 
                 const finalReply = await gemini.chatWithFunctionResult({
-                    message,
+                    message: messageAvecMethodes,
                     context,
                     functionName: result.name,
                     functionArgs: result.args,
@@ -1146,16 +1147,17 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
     // contredit.
     async askFlux(message, context = {}, history = [], journal = null, onMorceau = null, onReprise = null, bilan = null) {
         try {
+            const messageAvecMethodes = await require("../services/agentMethodesContext").enrichirMessage(message, context);
             const useTools = context.allowActions !== false && context.audience !== "souverain";
             // Même priorité locale dans le chat en flux ; Qwen livre sa réponse
             // complète, puis le relais Gemini reprend si la demande le requiert.
-            const localResult = await inferenceLocale.repondre({ message, context, history, useTools });
+            const localResult = await inferenceLocale.repondre({ message: messageAvecMethodes, context, history, useTools });
             if (localResult) {
                 if (bilan) Object.assign(bilan, this.__bilan(localResult));
                 if (typeof onMorceau === "function") onMorceau(localResult.text);
                 return localResult.text;
             }
-            const result = await gemini.chatFlux({ message, context: tourDeConversation(context), useTools, history }, onMorceau, onReprise);
+            const result = await gemini.chatFlux({ message: messageAvecMethodes, context: tourDeConversation(context), useTools, history }, onMorceau, onReprise);
             // Même relevé qu'au chemin d'un bloc, pour la même raison : les
             // deux transports doivent rendre le même bilan, sinon la même
             // panne se voit sur un écran et pas sur l'autre.
@@ -1179,7 +1181,7 @@ Exactement 5 éléments dans chaque liste. Sois réaliste et honnête dans tes e
                 // d'un bloc : elle est courte (« c'est fait ✅ », un récapitulatif),
                 // et la streamer demanderait un troisième aller-retour.
                 const finalReply = await gemini.chatWithFunctionResult({
-                    message, context,
+                    message: messageAvecMethodes, context,
                     functionName: result.name, functionArgs: result.args, functionResult,
                     thoughtSignature: result.thoughtSignature,
                     provider: result.provider, toolCallId: result.toolCallId,
