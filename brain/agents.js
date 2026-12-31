@@ -334,6 +334,11 @@ async function executer({ missionId, entree = {}, context = {}, reessais = 1 } =
             if (essai < maxEssais && !rejouable(dernier)) break;
         }
 
+        // L'apprentissage est une voie secondaire : il ne bloque jamais la mission.
+        // Seuls les champs déclarés par la mission sont contrôlés ; le résultat brut
+        // reste en mémoire et le service ne persiste que les booléens/score.
+        await enregistrerEvaluationApprentissage({ missionId, mission: m, resultat: dernier, context });
+
         return {
             ok: controle.conforme,
             mission: missionId,
@@ -350,6 +355,31 @@ async function executer({ missionId, entree = {}, context = {}, reessais = 1 } =
         // Dans un `finally` : une exception qui laisserait la clé posée
         // bloquerait cette mission pour toute la vie du processus.
         enCours.delete(cle);
+    }
+}
+
+// Enregistre une évaluation structurelle après une mission, sans conserver son résultat.
+async function enregistrerEvaluationApprentissage({ missionId, mission, resultat, context = {} } = {}) {
+    const userId = context.userId || context.identite?.userId;
+    const workspaceId = context.workspaceId;
+    const champs = mission?.attendu?.champs || [];
+    if (!userId || !workspaceId || !Array.isArray(champs) || !champs.length
+        || !resultat || typeof resultat !== "object") return null;
+
+    try {
+        const apprentissage = require("../services/agentLearning");
+        return await apprentissage.evaluerResultat({
+            userId,
+            workspaceId,
+            missionId,
+            source: "interne",
+            criteres: champs.map((champ) => ({ champ, obligatoire: true })),
+            resultat,
+        });
+    } catch (err) {
+        // Une panne d'apprentissage ne doit jamais annuler un travail déjà exécuté.
+        console.warn("⚠️ Évaluation d'apprentissage ignorée :", err.message);
+        return null;
     }
 }
 
