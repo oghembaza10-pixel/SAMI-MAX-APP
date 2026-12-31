@@ -68,7 +68,7 @@ async function enregistrerCarte({ userId, workspaceId = null, carte }) {
              statut, confiance, derniere_verification, updated_at)
          VALUES ($1, $2, $3, $4, $5, 'a2a', $6, $7, $8::jsonb, $9::jsonb,
                  'pending', 'unverified', NOW(), NOW())
-         ON CONFLICT (user_id, endpoint_url) DO UPDATE SET
+         ON CONFLICT (user_id, workspace_id, endpoint_url) DO UPDATE SET
             workspace_id = EXCLUDED.workspace_id,
             nom = EXCLUDED.nom,
             description = EXCLUDED.description,
@@ -104,27 +104,27 @@ function lister({ userId, workspaceId = null, statut = null, limite = 100 } = {}
     return db.query(sql, params);
 }
 
-async function obtenir({ userId, id }) {
+async function obtenir({ userId, workspaceId, id }) {
     if (!userId || !id) return null;
     const rows = await db.query(
         `SELECT id, user_id, workspace_id, nom, description, endpoint_url,
                 protocol, protocol_version, agent_version, skills,
                 capabilities, statut, confiance, derniere_verification,
                 derniere_activite, created_at, updated_at
-           FROM samii_agents_externes WHERE user_id = $1 AND id = $2 LIMIT 1`,
-        [userId, id],
+           FROM samii_agents_externes WHERE user_id = $1 AND workspace_id = $2 AND id = $3 LIMIT 1`,
+        [userId, workspaceId, id],
     );
     return rows[0] || null;
 }
 
 /** Activation explicite du propriétaire ; jamais automatique à la découverte. */
-async function changerStatut({ userId, id, statut }) {
+async function changerStatut({ userId, workspaceId, id, statut }) {
     if (!STATUTS.has(statut)) throw new Error("Statut d'agent non autorisé.");
     const rows = await db.query(
         `UPDATE samii_agents_externes SET statut = $3, updated_at = NOW()
-          WHERE user_id = $1 AND id = $2
+          WHERE user_id = $1 AND workspace_id = $2 AND id = $3
           RETURNING id, nom, endpoint_url, statut, confiance, updated_at`,
-        [userId, id, statut],
+        [userId, workspaceId, id, statut],
     );
     return rows[0] || null;
 }
