@@ -58,8 +58,9 @@ function carteValide(carte) {
  * Le statut reste "pending" à la première inscription : aucune délégation
  * n'est autorisée par cette seule opération.
  */
-async function enregistrerCarte({ userId, workspaceId = null, carte }) {
+async function enregistrerCarte({ userId, workspaceId, carte }) {
     if (!userId || typeof userId !== "string") throw new Error("Compte SAMII requis.");
+    if (!workspaceId || typeof workspaceId !== "string") throw new Error("Espace SAMII requis.");
     const agent = carteValide(carte);
     const rows = await db.query(
         `INSERT INTO samii_agents_externes
@@ -89,15 +90,15 @@ async function enregistrerCarte({ userId, workspaceId = null, carte }) {
     return rows[0] || null;
 }
 
-function lister({ userId, workspaceId = null, statut = null, limite = 100 } = {}) {
+function lister({ userId, workspaceId, statut = null, limite = 100 } = {}) {
     if (!userId) throw new Error("Compte SAMII requis.");
-    const params = [userId];
+    if (!workspaceId || typeof workspaceId !== "string") throw new Error("Espace SAMII requis.");
+    const params = [userId, workspaceId];
     let sql = `SELECT id, user_id, workspace_id, nom, description, endpoint_url,
                       protocol, protocol_version, agent_version, skills,
                       capabilities, statut, confiance, derniere_verification,
                       derniere_activite, created_at, updated_at
-                 FROM samii_agents_externes WHERE user_id = $1`;
-    if (workspaceId) { params.push(workspaceId); sql += ` AND workspace_id = $${params.length}`; }
+                 FROM samii_agents_externes WHERE user_id = $1 AND workspace_id = $2`;
     if (statut && STATUTS.has(statut)) { params.push(statut); sql += ` AND statut = $${params.length}`; }
     params.push(Math.max(1, Math.min(200, Number(limite) || 100)));
     sql += ` ORDER BY updated_at DESC LIMIT $${params.length}`;
@@ -105,7 +106,7 @@ function lister({ userId, workspaceId = null, statut = null, limite = 100 } = {}
 }
 
 async function obtenir({ userId, workspaceId, id }) {
-    if (!userId || !id) return null;
+    if (!userId || !workspaceId || !id) return null;
     const rows = await db.query(
         `SELECT id, user_id, workspace_id, nom, description, endpoint_url,
                 protocol, protocol_version, agent_version, skills,
@@ -119,6 +120,7 @@ async function obtenir({ userId, workspaceId, id }) {
 
 /** Activation explicite du propriétaire ; jamais automatique à la découverte. */
 async function changerStatut({ userId, workspaceId, id, statut }) {
+    if (!userId || !workspaceId) throw new Error("Compte et espace SAMII requis.");
     if (!STATUTS.has(statut)) throw new Error("Statut d'agent non autorisé.");
     const rows = await db.query(
         `UPDATE samii_agents_externes SET statut = $4, updated_at = NOW()
