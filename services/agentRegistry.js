@@ -12,9 +12,8 @@
 // transforme pas une compétence en agent. Les décisions restent dans
 // brain/agents.js et les contrôles d'accès dans leurs services actuels.
 //
-// Les agents tiers découverts sur le réseau A2A ne sont PAS encore persistés.
-// Ils seront ajoutés par un adaptateur dédié, sans être confondus avec les
-// spécialistes internes de SAMII.
+// Les agents tiers sont persistés séparément et ne sont ajoutés au catalogue
+// qu’à travers une lecture explicitement limitée au compte ET au workspace.
 // ==========================================================================
 
 const internes = require("../config/agents");
@@ -163,10 +162,12 @@ function catalogue() {
 
 /**
  * Catalogue destiné à un compte connecté : ajoute uniquement les agents
- * tiers enregistrés par CE compte (et, si demandé, dans CE workspace).
+ * tiers enregistrés par CE compte dans CE workspace. Le workspace est
+ * obligatoire : aucune lecture transversale entre espaces n’est permise.
  */
-async function cataloguePourCompte({ userId, workspaceId = null } = {}) {
+async function cataloguePourCompte({ userId, workspaceId } = {}) {
     if (!userId) throw new Error("Compte SAMII requis pour consulter les agents externes.");
+    if (!workspaceId) throw new Error("Espace SAMII requis pour consulter les agents externes.");
     const resultat = catalogue();
     const lignes = await agentsExternesStore.lister({ userId, workspaceId });
     resultat.agentsExternes = lignes.map((agent) => ({
