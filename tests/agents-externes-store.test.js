@@ -45,12 +45,12 @@ const carte = {
     assert.match(appels[0].sql, /ON CONFLICT \(user_id, endpoint_url\) DO UPDATE/);
     assert.strictEqual(appels[0].params[0], "user-1");
     assert.strictEqual(appels[0].params[7], JSON.stringify([{ id: "catalogue", name: "Catalogue", description: "Recherche", tags: ["commerce"] }]));
-    assert.strictEqual(appels[0].params[9], JSON.stringify({ streaming: false, pushNotifications: false }));
+    assert.strictEqual(appels[0].params[8], JSON.stringify({ streaming: false, pushNotifications: false }));
 
     await store.lister({ userId: "user-1", workspaceId: "ws-1", statut: "pending" });
     assert.match(appels[1].sql, /user_id = \$1 AND workspace_id = \$2 AND statut = \$3/);
     assert.strictEqual(await store.changerStatut({ userId: "user-1", id: 7, statut: "active" }).then(x => x.statut), "active");
-    assert.throws(() => store.changerStatut({ userId: "user-1", id: 7, statut: "trusted" }), /non autorisé/);
+    await assert.rejects(store.changerStatut({ userId: "user-1", id: 7, statut: "trusted" }), /non autorisé/);
 
     const sql = schema.BLOCS.flatMap(b => b.sql).join("\n");
     assert.match(sql, /CREATE TABLE IF NOT EXISTS samii_agents_externes/);
